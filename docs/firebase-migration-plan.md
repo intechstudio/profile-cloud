@@ -2,7 +2,8 @@
 
 Status: **plan, revised 2026-11-25 after the owner's review; ids and the
 handling of the local folder against the cloud decided on 2026-11-26
-(sections 4.2 and 4.9). Nothing in this document is built.**
+(sections 4.2 and 4.9); images moved from R2 into Postgres on 2026-12-04
+(section 4.7). Nothing in this document is built.**
 
 Profile Cloud exists for two things: **sharing configs** and **backing them
 up**. The configs a user works with are files in the editor's
@@ -19,7 +20,7 @@ In short:
 - The SvelteKit app in this repo becomes a Node server with a Postgres
   database. One container serves the web page, the web component and a small
   HTTP API.
-- Images go to a Cloudflare R2 bucket.
+- Images are stored in the same Postgres, reworked to WebP on upload.
 - The client calls the API instead of the Firebase SDK.
 - The local folder stays the working copy. While a user is signed in, the
   files that have a cloud copy are kept backed up; nothing else about a file
@@ -45,9 +46,10 @@ In short:
   - Nothing forwards from the old `*.web.app` addresses, and the old
     Functions URLs and their API key are not kept.
   - There is no way back to Firebase after the release.
-- **Where things run.** The service and its Postgres run on Coolify. Images
-  are on Cloudflare R2, which is accepted because we are a Cloudflare
-  customer already.
+- **Where things run.** The service and its Postgres run on Coolify, and
+  the images live in that Postgres too. We leave Firebase to own our data
+  in one database; sending the images out to an object store would be a
+  step back, and more than small explanatory images need.
 - **Same features** for a user on the new editor, with the changes this
   document names.
 - **Configs stay linkable.** Their ids change, and old links keep working
@@ -219,10 +221,15 @@ configs (
 images (
   id            uuid primary key default uuidv7(),
   owner_id      uuid not null references users(id),
-  content_type  text not null,
+  content_type  text not null,      -- always 'image/webp' after the rework (section 4.7)
+  width         smallint not null,
+  height        smallint not null,
   size          integer not null,
-  created_at    timestamptz not null default now()
+  data          bytea not null,
+  created_at    timestamptz not null default now(),
+  check (octet_length(data) <= 512000)
 );
+alter table images alter column data set storage external;
 ```
 
 Simpler than in Firestore, as agreed:
@@ -283,7 +290,8 @@ config in full; "The list and the detail" below says what each carries.
 | `GET /me` | required | Own user row |
 | `PUT /me/username` | required | Choose the username; `409` if taken or already chosen |
 | `GET /usernames/:name` | none | Is the name free |
-| `POST /images` | required | Upload; answers with the image URL |
+| `POST /images` | required | Upload; the image is reworked and stored, the answer is its URL (section 4.7) |
+| `GET /images/:id` | none | The image, cached for good by the browser |
 | `DELETE /images/:id` | required | Delete one's own |
 | `GET /healthz` | none | For monitoring |
 
@@ -361,58 +369,74 @@ for the cutover:
 2. The once-a-minute question becomes a pushed event.
 3. Changes are applied without pressing the button.
 
-### 4.7 Images on R2
+### 4.7 Images in Postgres
 
-Images pasted into descriptions live in a Cloudflare R2 bucket used only by
-Profile Cloud. Postgres keeps one small row per image (owner, type, size),
-so the API knows who may delete what.
+Images pasted into descriptions are screenshots, diagrams and other
+explanations. They do not need high quality. They are stored in the
+`images` table of section 4.3, in the same Postgres as everything else, and
+served by the API. Decided on 2026-12-04, replacing an R2 bucket: owning
+the data in one database is the point of leaving Firebase.
 
-- **Upload.** The client sends the image to `POST /v1/images`. The server
-  checks sign-in, type and size (5 MB at most), puts the object into the
-  bucket as `<id>.<ext>`, writes the row and answers with the URL. The
-  markdown gets that URL.
-- **Read.** Straight from the bucket, through a custom domain of ours on
-  the bucket, for example `https://profile-cloud-images.intech.studio/<id>.<ext>`.
-  The Node server is not involved, and Cloudflare caches. The names are
-  unguessable and a public bucket does not list its contents; this is the
-  same exposure as today's Firebase download URLs.
-- **Delete.** `DELETE /v1/images/:id` removes the object and the row.
+**Why a table of its own with `bytea`:**
 
-**The storage module.** One file, `src/lib/server/images.ts`, is the only
-code that knows about R2. It offers `put`, `remove` and `urlFor`, and tests
-swap it for an in-memory stand-in. It talks to R2 through the S3-compatible
-API with `@aws-sdk/client-s3`, the package Cloudflare documents for this:
-endpoint `https://<account id>.r2.cloudflarestorage.com`, region `auto`, an
-access key pair. Nothing R2-specific is needed for Drizzle or SvelteKit:
-Drizzle only stores the row, and the upload is an ordinary `+server.ts`
-route. `aws4fetch` is the lighter alternative Cloudflare also documents.
+- Postgres keeps a large value out of line (in its TOAST table) and reads
+  it only when the column is asked for. With the bytes in a table of their
+  own, list, search and config queries never touch them.
+- `set storage external` keeps the value out of line without compressing
+  it. WebP is compressed already; compressing it again only costs CPU.
+- Not Postgres large objects: they have their own API, are not removed with
+  the row, and Drizzle does not support them. They are meant for files far
+  bigger than these.
+- Not a separate database: the volume is small (the dry run reports it,
+  section 9), and one backup holds configs and images consistent with each
+  other.
+- Drizzle: the `bytea` column of `drizzle-orm/pg-core` if the installed
+  version exports one, otherwise a `customType` that maps to a Node
+  `Buffer`.
 
-Why uploads pass through our server instead of going straight to R2 with a
-signed URL: a signed upload URL can fix the content type but, per the R2
-docs, not the size, it only works on R2's own domain, and it needs CORS
-rules on the bucket. Through the server there is one check in one place.
-`adapter-node` rejects bodies over 512 KB by default, so `BODY_SIZE_LIMIT`
-is raised to cover 5 MB.
+**Upload: every image is reworked.** `POST /v1/images` checks sign-in,
+accepts PNG, JPEG, WebP and GIF up to 10 MB, and runs the file through
+`sharp`. Only the result is stored:
 
-Set-up, by the owner in the Cloudflare dashboard:
+1. Read with a limit on input pixels, against decompression bombs, and
+   with `animated: true`, so a GIF keeps its frames.
+2. Turn by the EXIF orientation, then fit inside 1500 × 1500 pixels.
+   Smaller images are not enlarged. A larger one is shrunk, not refused: a
+   Retina screenshot is often 2880 pixels wide.
+3. Encode as lossless WebP. Flat colours and text stay sharp, and the
+   result is usually smaller than the PNG was.
+4. If that is over 300 KB, the content is photo-like: encode again as lossy
+   WebP, quality 82, with `smartSubsample`.
+5. If it is still over 500 KB, refuse with `413` and a message asking for a
+   smaller image. In practice only long animations get here.
 
-| What | Value |
-|---|---|
-| Production bucket | `profile-cloud-images`, public through a custom domain. The domain's zone must be in the same Cloudflare account, which `intech.studio` is |
-| Development bucket | `profile-cloud-images-dev`, public through its `r2.dev` address, which Cloudflare rate-limits and allows for development only |
-| Credentials | One API token per bucket, permission "Object Read & Write", scoped to that bucket |
-| Server env | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `PUBLIC_IMAGE_URL` |
+`sharp` drops EXIF and other metadata unless asked to keep it, so no GPS
+position from a phone photo becomes public. The answer carries the URL,
+`https://profile-cloud.intech.studio/v1/images/<id>`, which goes into the
+markdown. `adapter-node` rejects bodies over 512 KB by default, so
+`BODY_SIZE_LIMIT` is raised to 10 MB.
 
-Local development uses the development bucket. R2 can only be imitated
-locally inside a Wrangler dev server, which this app does not run.
+**Animated GIFs** become animated WebP under the same rules. If animation
+causes trouble, static images only is an accepted fallback: the first frame
+is kept.
 
-Cost: the free tier covers 10 GB of storage and millions of requests a
-month, and R2 does not charge for downloads.
+**Read.** `GET /v1/images/:id` selects only `content_type` and `data` for
+that id and answers with `Cache-Control: public, max-age=31536000,
+immutable`. An image never changes under its id; a new upload gets a new
+id. So the editor's browser cache, and Cloudflare if the host is proxied
+through it, fetch each image once, and Postgres sees about one read per
+image per viewer.
 
-Backups: images are not in the Postgres backup. A restored database and the
-bucket can differ by an image uploaded in between, which shows as a broken
-picture at worst. R2 keeps no second copy for us; if one is wanted, it is a
-scheduled copy to another bucket.
+**Delete.** `DELETE /v1/images/:id`, owner only, removes the row.
+
+**The module.** `src/lib/server/images.ts` holds the rework and the three
+database calls (put, get, remove). The rework is a function of its own, so
+the migration script uses the same one. Its tests run on real sample files:
+a large PNG screenshot, a photo, an animated GIF, and a file of the wrong
+type.
+
+Backups: images are in the Postgres backup with everything else. There is
+nothing else to set up.
 
 ### 4.8 Client changes
 
@@ -584,10 +608,10 @@ for the Function go away.
 
 Two environments, as with Vendure: local first in Docker, then `main`.
 
-| | Where | Database | Images |
-|---|---|---|---|
-| Production | `https://profile-cloud.intech.studio` on Coolify, deployed on every push to `main` | its own Postgres resource on Coolify, with its own scheduled backup | `profile-cloud-images` |
-| Local | `http://localhost:5200` | Postgres from the compose file | `profile-cloud-images-dev` |
+| | Where | Database, images included |
+|---|---|---|
+| Production | `https://profile-cloud.intech.studio` on Coolify, deployed on every push to `main` | its own Postgres resource on Coolify, with its own scheduled backup |
+| Local | `http://localhost:5200` | Postgres from the compose file |
 
 There is no hosted dev or nightly environment and there are no pull-request
 previews. Migrations run when the server starts, so a push to `main` that
@@ -608,8 +632,8 @@ The local loop: Keycloak from a checkout of `intechstudio/auth`
 (`docker compose up`), Postgres from this repo's compose file, `npm run dev`.
 A test user and its token come from the auth repo's helper
 (`node e2e/test-user.ts create`, then `token <email> <password>`). API tests
-need neither Keycloak nor R2: they sign tokens with a test key and use the
-in-memory image store.
+do not need Keycloak: they sign tokens with a test key. Images go to the
+test database like everything else.
 
 Also: `/healthz` is added to the monitor stack in `argus`; the three
 `firebase-hosting-*.yml` workflows are removed and the npm publish stays;
@@ -657,11 +681,12 @@ What it does, in order:
    function the server uses.
 4. **Featured owners.** The five uids from `Configuration.json` set
    `featured`. The script stops if one of them has no Keycloak id.
-5. **Images.** Every `config_images` URL found in a description is copied
-   from Firebase Storage to the R2 bucket under the same uuid, gets its
-   row, and is replaced in the markdown by the new URL. An object already
-   in the bucket is skipped, so the bulk of the images can be copied before
-   the cutover. Images no description refers to are not copied.
+5. **Images.** Every `config_images` URL found in a description is read
+   from Firebase Storage, reworked by the same function the upload uses
+   (section 4.7), stored under the same uuid, and replaced in the markdown
+   by the new URL. An animated image that is still over 500 KB after the
+   rework keeps its first frame only and is reported. Images no description
+   refers to are not copied.
 6. **Verify.** Counts per collection and per owner against Firestore, a
    checksum over the config payloads, every rewritten image URL answering,
    and the list of everything reported above.
@@ -732,7 +757,7 @@ estimates; the table gives the order and what can run side by side.
 | 1 | Id and backup rules as test cases | | |
 | 2 | Server foundation | 1 | |
 | 3 | API | 2 | 4, 8 |
-| 4 | Image storage on R2 | 2 | 3, 8 |
+| 4 | Images in Postgres | 2 | 3, 8 |
 | 5 | Client on the API | 3, 4 | 7, 8 |
 | 6 | Local folder and backup | 5 | 7 |
 | 7 | Migration script | 2, 4 | 5, 6, 8 |
@@ -774,11 +799,13 @@ old Firestore id finding its migrated config, and a deleted config being
 left out of the list, failing by its link and coming back private when it is
 saved again.
 
-**4. Image storage on R2.** The storage module, the two image endpoints, the
-body size limit, the buckets, tokens and custom domain.
-*Done when:* an image above 512 KB uploaded locally is served from the
-development bucket's URL, a wrong type and an oversized file are refused,
-and delete removes object and row.
+**4. Images in Postgres.** Section 4.7: the rework function, the module,
+the three image endpoints, the body size limit.
+*Done when:* locally, a 3 MB PNG screenshot is stored as WebP no larger than
+1500 × 1500 and 500 KB, with its text still sharp; an animated GIF stays
+animated; a photo with GPS data is stored without it; a wrong type and a
+file over 10 MB are refused; the image is served with the immutable cache
+header; and delete removes the row.
 
 **5. Client on the API.** `src/lib/api.ts` with `execute()`; every Firebase
 call site moved; Firebase code, `/authorize` and `functions/` deleted; ids
@@ -855,8 +882,8 @@ owner deletes, handed over.
 
 ## 8. Choices for the owner
 
-Settled in the review: the relational model and its simplifications; images
-on R2; a Postgres resource of its own; local and production only; downtime
+Settled in the review: the relational model and its simplifications; a
+Postgres resource of its own; local and production only; downtime
 at the cutover; the request wrapper in the client; no version history.
 
 Settled on 2026-11-26:
@@ -872,6 +899,13 @@ Settled on 2026-11-26:
   switch, safer file writes in the editor, new ids for duplicate files, and
   loading the offline element automatically (grid-editor issue #1693).
 
+Settled on 2026-12-04:
+
+- Images in Postgres instead of R2, reworked to WebP within 1500 × 1500
+  pixels and 500 KB (section 4.7).
+- Animated GIFs become animated WebP; static only is an accepted fallback
+  if animation causes trouble.
+
 Still open, each with the recommendation the plan assumes:
 
 1. **Moving a deleted local file to the system trash** instead of removing
@@ -885,18 +919,13 @@ Still open, each with the recommendation the plan assumes:
    Alternative: leave them and their configs out.
 4. **Token lifetime:** 30 minutes for the `grid-editor` client, adjusted
    after testing.
-5. **Image reads straight from the bucket's custom domain** (section 4.7).
-   Alternative: through the API, which hides R2 but puts every image
-   through the Node server.
-6. **The notice in existing editors comes from a last deploy to
+5. **The notice in existing editors comes from a last deploy to
    `*.web.app`** (section 6, step 1). This is my reading of "a notification
    in the editor"; a notification in the new editor release is listed in
    section 4.10 as well.
-7. **Usernames stay case-sensitive, as today**, unless the dry run finds no
+6. **Usernames stay case-sensitive, as today**, unless the dry run finds no
    two names that differ only by case; then the column becomes
    case-insensitive.
-8. **The R2 bucket's location:** default, or EU jurisdiction, which needs a
-   different endpoint and has to be chosen when the bucket is created.
 
 ## 9. Checks that need production access
 
@@ -914,7 +943,8 @@ All are reads. Each run needs the owner's approval.
     account;
   - whether all five featured uids map;
   - image URLs in descriptions, and objects, total bytes and the largest
-    object under `config_images/`.
+    object under `config_images/`; how many are animated, and how many
+    would still be over 500 KB after the rework.
 - Request logs of the three Functions for 30 days: is the website really
   the only caller.
 
@@ -1022,10 +1052,7 @@ What follows for this migration:
 - SvelteKit `adapter-node` (`BODY_SIZE_LIMIT`, `ORIGIN`): https://svelte.dev/docs/kit/adapter-node
 - SvelteKit page options (`ssr` per route): https://svelte.dev/docs/kit/page-options
 - Drizzle migrations: https://orm.drizzle.team/docs/migrations
-- R2 with the AWS SDK for JavaScript: https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/
-- R2 public buckets and custom domains: https://developers.cloudflare.com/r2/buckets/public-buckets/
-- R2 signed URLs and their limits: https://developers.cloudflare.com/r2/api/s3/presigned-urls/
-- R2 API tokens: https://developers.cloudflare.com/r2/api/tokens/
-- R2 pricing: https://developers.cloudflare.com/r2/pricing/
-- R2 local development: https://developers.cloudflare.com/r2/local-development/
+- Drizzle column types and custom types: https://orm.drizzle.team/docs/column-types/pg, https://orm.drizzle.team/docs/custom-types
+- Postgres TOAST and column storage: https://www.postgresql.org/docs/current/storage-toast.html
+- `sharp` (resize, WebP output, animated input): https://sharp.pixelplumbing.com/api-output#webp, https://sharp.pixelplumbing.com/api-constructor
 - Identity Toolkit `accounts:batchGet`: https://cloud.google.com/identity-platform/docs/reference/rest/v1/projects.accounts/batchGet
