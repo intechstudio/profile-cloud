@@ -1,6 +1,7 @@
 # Profile Cloud after the move off Firebase: what changes for users
 
-Status: **a plan, written on 2026-11-26. Nothing here is built yet.** This
+Status: **a plan, written on 2026-11-26 and updated on 2026-12-07. Nothing
+here is built yet.** This
 sheet is for review. The full technical plan is
 `docs/firebase-migration-plan.md`.
 
@@ -24,7 +25,9 @@ configs back on another computer.
 - Uploading a config, making it public or private, copying its link.
 - Importing someone else's config as your own copy.
 - Usernames, descriptions and the images in them.
-- Search, including search inside scripts.
+- Search: part of a name, type, folder or description, and `$` with part
+  of an action block name.
+- Usernames are case-sensitive, as today.
 - With no internet, the panel still shows the "can't load Profile Cloud"
   screen with the "Load Offline" button.
 
@@ -35,10 +38,11 @@ configs back on another computer.
 | The two small indicators on a config | They mix two things: where the config is, and which side is newer | They only say where the config is: on this computer, in the cloud, or both. Both lit is the normal look of a backed-up config |
 | Backup while signed in | A config's cloud copy is updated when you edit it in the editor | Same, and it now also catches files changed outside the editor, by hand or by a tool |
 | Edits made while signed out | Stay on the computer until you press Upload | Go up by themselves after you sign in again |
-| Deleting in the panel | The file and the cloud copy are removed for good | The file is removed. The cloud copy is hidden and its link stops working, but it stays in our database |
+| Deleting in the panel | The file and the cloud copy are removed for good | The file is removed for good, as today. The cloud copy is hidden and its link stops working, but it stays in our database |
 | The cloud list | Updates live | A Refresh button. A dot on it tells you something changed |
 | A broken file in the folder | Can make the whole local list disappear | That one file is skipped and named in a message; the rest load |
 | Opening a config | Everything is downloaded up front | A config's content is fetched when you click it, so the list is lighter |
+| Staying signed in | Until you sign out, or after 30 days of not opening the editor | Until you sign out, or after 6 months of not opening the editor |
 
 ## How backup works after the change
 
@@ -71,9 +75,9 @@ configs back on another computer.
 - **On the first start after the update, the editor uploads each backed-up
   config once.** Nothing changes for the user; it is a side effect of the
   move.
-- **About 20 old accounts cannot sign in afterwards,** because they have no
-  account in our new sign-in system. Their public configs stay visible, and
-  we can hand such an account over on request.
+- **About 20 old accounts are not moved over,** because they have no
+  account in our new sign-in system. Their configs, public ones included,
+  are not in the new Profile Cloud. We see the exact list before the move.
 
 ## Limits we accept
 

@@ -3,7 +3,8 @@
 Status: **plan, revised 2026-11-25 after the owner's review; ids and the
 handling of the local folder against the cloud decided on 2026-11-26
 (sections 4.2 and 4.9); images moved from R2 into Postgres on 2026-12-04
-(section 4.7). Nothing in this document is built.**
+(section 4.7); the remaining owner's choices answered on 2026-12-07
+(section 8). Nothing in this document is built.**
 
 Profile Cloud exists for two things: **sharing configs** and **backing them
 up**. The configs a user works with are files in the editor's
@@ -81,7 +82,7 @@ Sign-in moved to Keycloak on 2026-11-24. What this plan builds on:
 - A one-time script (`scripts/link-keycloak-users.ts`) attached the Keycloak
   id to every existing account: 4,186 accounts, 4,166 linked. The other 20
   have no Keycloak user, because their central account had no email or
-  shared one.
+  shared one. They are left out of the migration (section 5).
 - The old central Firebase Auth projects are still alive, only so that older
   editors can sign in.
 
@@ -192,7 +193,7 @@ shareable as an ordinary web link.
 ```sql
 users (
   id          uuid primary key,     -- Keycloak user id
-  username    text unique,          -- null until chosen; 3..15 characters
+  username    text unique,          -- null until chosen; 3..15 characters; case-sensitive, as today
   featured    text,                 -- null, 'recommended' or 'workflow'
   created_at  timestamptz not null default now()
 );
@@ -213,10 +214,32 @@ configs (
   created_at   timestamptz not null,
   modified_at  timestamptz not null,               -- set by the client: the modified time of the file this copy came from
   updated_at   timestamptz not null default now(), -- set by the server on every write
-  deleted_at   timestamptz,                        -- set when the config is deleted in the panel; null otherwise
-  summary      jsonb not null,      -- derived on save: what is inside, in short
-  search       tsvector not null    -- derived on save: name, description, script text
+  deleted_at   timestamptz                         -- set when the config is deleted in the panel; null otherwise
 );
+
+-- The list and search read only this table (section 4.5). One row per config
+-- that is not deleted, written in the same transaction as the config.
+config_index (
+  id            uuid primary key references configs(id) on delete cascade,
+  owner_id      uuid not null references users(id),
+  name          text not null,
+  type          text not null,
+  config_type   text not null,
+  version       jsonb,
+  virtual_path  text not null,
+  display_name  text,
+  public        boolean not null,
+  created_at    timestamptz not null,
+  modified_at   timestamptz not null,
+  updated_at    timestamptz not null,
+  summary       jsonb not null,     -- what the tree needs: the presets in a profile, the number and size of files
+  search_text   text not null,      -- name, type, kind, folder path and description, one per line
+  block_names   text not null       -- the action blocks the scripts use, by display name, one per line
+);
+create extension if not exists pg_trgm;
+create index on config_index using gin (search_text gin_trgm_ops);
+create index on config_index using gin (block_names gin_trgm_ops);
+create index on config_index (owner_id);
 
 images (
   id            uuid primary key default uuidv7(),
@@ -241,6 +264,14 @@ Simpler than in Firestore, as agreed:
 - **No hardcoded owner ids.** The five uids in `Configuration.json` become
   the `featured` column, set by the migration and changed later with SQL.
 
+`configs` holds the document; `config_index` holds what the list shows and
+what search looks at, in the shape those queries need. It is the same idea
+as Vendure's search index table, with one difference: it is written in the
+same transaction as the config, by one function, so it never lags behind and
+needs no rebuild job. Deleting a config removes its index row; saving it
+again writes the row back. Section 4.5 says why it is a table and not a
+separate search service.
+
 Two columns carry the folder handling of section 4.9:
 
 - **`modified_at`** is the modified time of the file a cloud copy was
@@ -258,19 +289,40 @@ the realm's published keys: signature, issuer, audience (`grid-editor`) and
 expiry. The token's `sub` is the user id. A `users` row is created on the
 first signed-in call. Without a token the API serves public data only.
 
-Token lifetime and refresh:
+**How long sign-in lasts.** Decided on 2026-12-07. Profile Cloud is a hobby
+tool that people open when they set up a controller, sometimes months apart.
+Signing in again after a break is the annoyance to avoid; a token that
+expires quietly in the background is not one, because the editor renews it
+without asking.
 
-- The realm file sets no lifetime, so Keycloak's default applies, which is
-  five minutes (to be confirmed on a decoded token). It will be raised in
-  the auth repo; 30 minutes for the `grid-editor` client is the suggested
-  starting value.
-- Whatever the lifetime, the client handles expiry. The editor already
-  refreshes a minute before the token runs out and posts the new one. A
-  request that still gets `401`, for example right after the laptop wakes,
-  waits for the next token from the editor and is retried once; if none
-  comes, the client shows the signed-out state.
-- This is tested while building, with the local Keycloak set to a lifetime
-  of a minute, and the lifetime is settled from what that shows.
+Two values matter, and both go into the auth repo's realm file, which sets
+neither today. The token length is set on the `grid-editor` client. The
+sign-in length is set for the realm, because a client can only shorten it:
+
+| | Keycloak default | New value |
+|---|---|---|
+| The ID token the API checks | 5 minutes | 1 hour |
+| The sign-in itself (the offline session behind the editor's refresh token) | ends after 30 days without use | ends after 6 months without use; no upper limit while in use |
+
+This is how other hobby apps behave:
+
+- Firebase Auth, which Profile Cloud users have today, issues one-hour ID
+  tokens, and its sign-in lasts until sign-out.
+- Google and Spotify give apps one-hour access tokens and keep the sign-in
+  for months; Google ends it after six months without use.
+- Discord, Figma and Slack desktop keep a user signed in until they sign out.
+
+One hour is the common token length, so a leaked token is useful for an hour
+at most. Six months without use follows Google, and covers people who come
+back to their controller once a season. Both editors already ask for `offline_access`, so
+they get an offline session and the realm's normal 30-minute and 10-hour
+session limits do not apply to them.
+
+The client still handles expiry. The editor refreshes a minute before the
+token runs out, and again when the computer wakes, and posts the new token.
+A request that still gets `401` waits for the next token from the editor and
+is retried once; if none comes, the client shows the signed-out state. This
+is tested while building, with the local Keycloak set to a one-minute token.
 
 ### 4.5 API
 
@@ -295,39 +347,51 @@ config in full; "The list and the detail" below says what each carries.
 | `DELETE /images/:id` | required | Delete one's own |
 | `GET /healthz` | none | For monitoring |
 
-**The list and the detail.** Configs load progressively: the list is light,
-and the heavy parts of a config come only when it is clicked.
+**The list and the detail.** Decided on 2026-12-07. Configs load in two
+steps. The list comes first and carries only what a list item shows. The
+rest of a config is fetched when the user asks for that config, not ahead of
+time and not in the background.
 
-| | When | Carries |
-|---|---|---|
-| List | the panel opens, Refresh, a search | id, name, type, kind, version, owner, public, folder path, dates (`modifiedAt` and `updatedAt` among them), `summary` |
-| Detail | a config is clicked, loaded onto a module, or taken into the local folder | everything: description, payload, files |
-
-It stays one table. Postgres keeps large values (payload, files, a long
-description) outside the main row by itself, and a query that does not name
-those columns never reads them. So the list is one select of the light
-columns joined to `users` for the owner's name, and the detail is one select
-of the whole row. Nothing is gained by picking parts out of the payload in
-SQL, since Postgres loads the whole value to do it.
-
-Two features read every payload in the list today, and each gets a column
-that is derived when a config is saved:
-
-- **The tree shows the presets inside a profile** (`ConfigTree.ts`).
-  `summary` holds what the tree needs for that: the presets in a profile
-  with their type and name, and the number and size of files. The payload of
-  a preset is fetched when it is clicked.
-- **Search looks inside scripts**, besides name and description
-  (`Filter.ts`). `search` is a Postgres text-search column over those three;
-  `?q=` uses it. Local files are still searched in the client.
-
-One function derives both from a config. It lives in `src/lib/` and is used
-by the server on every save and by the migration script, so the two cannot
-drift.
+| | When | Carries | Read from |
+|---|---|---|---|
+| List | the panel opens, Refresh, a search | id, name, type, kind, version, owner, public, folder path, dates (`modifiedAt` and `updatedAt` among them), `summary` | `config_index` joined to `users` |
+| Detail | a config is clicked, loaded onto a module, or taken into the local folder | everything: description, payload, files | `configs`, one row |
 
 The client keeps every detail it has loaded in memory, by id and
 `updatedAt`. The list carries `updatedAt`, so the client knows when a kept
 detail is stale without asking.
+
+**The index table.** The list and search never touch `configs`; they read
+`config_index` (section 4.3), a narrow table holding the list fields and the
+search text, with indexes made for the queries below. Two features read
+every payload in the list today, and the index carries what each needs:
+
+- **The tree shows the presets inside a profile** (`ConfigTree.ts`).
+  `summary` holds the presets in a profile with their type and name, and the
+  number and size of files. The payload of a preset is fetched when it is
+  clicked.
+- **Search** (`Filter.ts`). Search today is a case-insensitive match of
+  part of a word: every word typed has to appear somewhere in the name,
+  type, kind, folder path or description. A word starting with `$` instead
+  matches the name of an action block used in the config's scripts. The
+  text of the scripts is not searched. `search_text` and `block_names` hold exactly those values, and
+  `?q=` runs the same rules as `ILIKE '%word%'` against them. The trigram
+  indexes make that a lookup instead of a read through every row. Local
+  files are still searched in the client with the same rules.
+
+One function in `src/lib/` turns a config into its index row. The server
+calls it on every save, in the same transaction, and the migration script
+calls it for every config. The client's matching in `Filter.ts` and the
+server's query are tested against the same cases.
+
+**Why Postgres and not a search service.** Meilisearch or a similar engine
+would add a second store to run, keep in step and back up, for a small
+dataset: 4,186 accounts, and the dry run gives the number of configs
+(section 9). Today's search is substring matching on a few fields, which a
+trigram index answers in milliseconds at that size. If search later needs
+typo tolerance or ranking, `config_index` already has the shape a search
+engine is fed, so the engine can be added behind `?q=` without touching
+the rest.
 
 Files and descriptions do not get tables of their own. That would only pay
 off if a file needed its own identity, for example to be shared alone, and
@@ -535,7 +599,7 @@ signed out, which go up after the next sign-in.
 | Upload | Unchanged | Created or replaced; waits for the server and reports the result |
 | Import someone else's config | A new file with a new id | Unchanged |
 | Get the cloud version of one's own config | Written with the same id and the cloud copy's time; asks first if a file is already there | Unchanged |
-| Delete in the panel | Deleted | Soft deleted: hidden from every list, its link stops working, the row stays in the database |
+| Delete in the panel | Deleted for good, not moved to the system trash, as today | Soft deleted: hidden from every list, its link stops working, the row stays in the database |
 | Delete the file in the file system | Gone | Kept; the config shows as in the cloud only |
 | Load onto a module | Unchanged | Unchanged; works for any config, imported or not |
 
@@ -598,7 +662,8 @@ grid-editor, in the release that ships with the cutover:
   field.
 - The bundled `@intechstudio/profile-cloud-webcomponent` is bumped to the
   API-backed build.
-- A notification about the move.
+- The move is mentioned in the release notes, which the editor's update
+  prompt shows. Older editors are told by the notice of section 6, step 1.
 
 Website: `api/grid-configs` calls `GET /v1/configs?owner=<username>` on the
 new host instead of the Function. The hardcoded uid and the two env values
@@ -663,10 +728,12 @@ What it does, in order:
    - otherwise from its `oidc.is-auth` identity through the uid map file
      kept in the auth checkout (`--uid-map`). This covers people who first
      opened Profile Cloud from an older editor after the link run;
-   - otherwise the account has no Keycloak user (the known 20). It is kept
-     as a user nobody can sign in to, under an id computed from its
-     Firebase uid: its username and public configs stay visible, and
-     support can hand it to a real user later with one SQL update.
+   - otherwise the account has no Keycloak user (the known 20). It is left
+     out, with its username, its configs and the images in their
+     descriptions. The report lists each one with what it owned and how
+     many of its configs were public, so the owner sees what disappears
+     before the real run. Their old links stop working. The data stays
+     readable in Firebase for as long as the projects are kept.
 
    Where an account has both identities, the two routes must agree; a
    disagreement is reported and the Keycloak identity wins. Two accounts
@@ -674,10 +741,10 @@ What it does, in order:
    username, the older account's is kept and the case is reported.
 2. **Usernames.** `users` and `usernames` documents become the `username`
    column. Inconsistent pairs are reported.
-3. **Configs.** Every `configs` document becomes a row: the id computed
-   from the Firestore id (section 4.2), timestamps converted, the two type
-   fix-ups applied, `access` dropped, owner
-   replaced by the mapped id, and `summary` and `search` derived with the
+3. **Configs.** Every `configs` document of a migrated owner becomes a row:
+   the id computed from the Firestore id (section 4.2), timestamps
+   converted, the two type fix-ups applied, `access` dropped, owner
+   replaced by the mapped id, and its `config_index` row written with the
    function the server uses.
 4. **Featured owners.** The five uids from `Configuration.json` set
    `featured`. The script stops if one of them has no Keycloak id.
@@ -687,8 +754,9 @@ What it does, in order:
    by the new URL. An animated image that is still over 500 KB after the
    rework keeps its first frame only and is reported. Images no description
    refers to are not copied.
-6. **Verify.** Counts per collection and per owner against Firestore, a
-   checksum over the config payloads, every rewritten image URL answering,
+6. **Verify.** Counts per collection and per owner against Firestore, with
+   the left-out accounts accounted for; one index row per config; a
+   checksum over the config payloads; every rewritten image URL answering;
    and the list of everything reported above.
 
 On the Postgres side it insists on an empty database, or empties it with
@@ -712,10 +780,18 @@ Then, with no time pressure between the steps:
 
 1. **Close Firebase to customers.** Publish Firestore and Storage rules
    that deny everything. Admin scripts still read. Deploy one last build to
-   the two `*.web.app` hosts that only shows a notice: Profile Cloud is
-   moving, update Grid Editor to use it again. This is the one part of an
-   installed editor that can still be changed, so it is how every existing
-   editor gets told.
+   the two `*.web.app` hosts that only shows a notice in the panel: Profile
+   Cloud has moved, update Grid Editor to use it again.
+
+   Why the notice: an installed editor loads the panel from `*.web.app`
+   every time it starts. Once the rules deny everything, that panel keeps
+   running in every older editor but can no longer reach its data. Saves
+   to the cloud are sent without waiting for an answer today, so they fail
+   without a message, and a user who saves keeps believing their config is
+   backed up. The editor's own update prompt says a new version exists,
+   not that the cloud has stopped working for this one, and it can be
+   dismissed or turned off. The panel is the one place in an installed
+   editor we can still change, and it is where the user sees the problem.
 2. **Migrate.** Run the script with `--reset --commit`. Check its verify
    output, then sign in on the production host and look at known accounts:
    own private configs, a public config, a link, an image.
@@ -786,18 +862,24 @@ for the local loop.
 with a token from the local Keycloak is recognised while a wrong audience, a
 wrong issuer and an expired token are refused.
 
-**3. API.** The config, user and username endpoints, the light list and the
-full detail, create-or-replace by id, the conversion of old Firestore ids,
-soft delete, the function that derives `summary` and `search`, `?q=`, the
-`state` value, CORS, zod validation shared with the client.
+**3. API.** The config, user and username endpoints, the light list read
+from `config_index` and the full detail from `configs`, create-or-replace by
+id, the conversion of old Firestore ids, soft delete, the function that
+builds the index row and its write in the same transaction, `?q=` with the
+search rules of `Filter.ts`, the `state` value, CORS, zod validation shared
+with the client.
 *Done when:* tests cover ownership (nobody changes another user's config,
 and an id that belongs to someone else is refused), what an anonymous caller
-sees, username rules, the list never carrying payload, files or description,
-search finding a word that occurs only inside a script, `state` changing on
-every kind of write, a second save with the same id replacing the first, an
-old Firestore id finding its migrated config, and a deleted config being
-left out of the list, failing by its link and coming back private when it is
-saved again.
+sees, username rules (names that differ only by case are different names),
+the list never carrying payload, files or description, search giving the
+same result as `Filter.ts` for the same cases (part of a word, any case,
+several words, a `$` block name, nothing found for text that is only inside
+a script), the search query using the trigram index (`EXPLAIN`), every
+write leaving exactly one index row per config that is not deleted, `state`
+changing on every kind of write, a second save with the same id replacing
+the first, an old Firestore id finding its migrated config, and a deleted
+config being left out of the list, failing by its link and coming back
+private when it is saved again.
 
 **4. Images in Postgres.** Section 4.7: the rework function, the module,
 the three image endpoints, the body size limit.
@@ -810,16 +892,17 @@ header; and delete removes the row.
 **5. Client on the API.** `src/lib/api.ts` with `execute()`; every Firebase
 call site moved; Firebase code, `/authorize` and `functions/` deleted; ids
 as in section 4.2; awaited writes for what the user does to the cloud on
-purpose; the token expiry handling, tried with a one-minute lifetime; the
+purpose; the token expiry handling, tried with a one-minute lifetime, and the new
+token and sign-in lengths of section 4.4 in the auth repo's realm file; the
 Refresh button and its dot; progressive loading
 (detail on click, kept by id and `updatedAt`, presets in the tree from
 `summary`, server search next to local search); the minimum editor version.
 *Done when:* in a local editor the element lists, saves, overwrites,
 deletes, publishes, copies a link, loads by drag, sets a username and pastes
 an image; cloud entries stay light until clicked, a profile's presets show
-in the tree before its payload is fetched, and search finds a word inside a
-script both in a cloud config and in a local file; `grep -ri firebase src`
-finds nothing.
+in the tree before its payload is fetched, and search finds part of a name
+and a `$` block name both in a cloud config and in a local file;
+`grep -ri firebase src` finds nothing.
 
 **6. Local folder and backup.** Section 4.9, in the element and in
 grid-editor. In the element: the two indicators with their new meaning, the
@@ -847,8 +930,9 @@ field.
 
 and the web editor shows cloud-only mode.
 
-**7. Migration script.** Section 5, with the mapping, merge and id rules as
-unit tests on made-up accounts, like the link plan's tests.
+**7. Migration script.** Section 5, with the mapping, merge, left-out
+account and id rules as unit tests on made-up accounts, like the link plan's
+tests.
 *Done when:* a dry run prints every count in section 9, and a committed run
 into a local database passes its own verify step.
 
@@ -906,26 +990,27 @@ Settled on 2026-12-04:
 - Animated GIFs become animated WebP; static only is an accepted fallback
   if animation causes trouble.
 
-Still open, each with the recommendation the plan assumes:
+Settled on 2026-12-07:
 
-1. **Moving a deleted local file to the system trash** instead of removing
-   it for good, to match the soft delete in the cloud. Raised, not decided;
-   the plan assumes the file is removed as today.
-2. **Progressive loading** (section 4.5) is written into the plan as
-   suggested: a light list, the detail on click, and two derived columns so
-   the tree and search keep working. The lighter alternative drops searching
-   inside the scripts of cloud configs and with it the `search` column.
-3. **Accounts without a Keycloak user** are kept (section 5, step 1).
-   Alternative: leave them and their configs out.
-4. **Token lifetime:** 30 minutes for the `grid-editor` client, adjusted
-   after testing.
-5. **The notice in existing editors comes from a last deploy to
-   `*.web.app`** (section 6, step 1). This is my reading of "a notification
-   in the editor"; a notification in the new editor release is listed in
-   section 4.10 as well.
-6. **Usernames stay case-sensitive, as today**, unless the dry run finds no
-   two names that differ only by case; then the column becomes
-   case-insensitive.
+- A config deleted in the panel removes the local file for good, as today.
+  It does not go to the system trash.
+- The list loads first and a config's content when it is asked for, with
+  nothing fetched in the background. The list and search read a dedicated
+  index table, `config_index`, kept in the same transaction as the config,
+  with trigram indexes for today's substring search. No separate search
+  service; Meilisearch stays the option if search needs more later
+  (sections 4.3 and 4.5).
+- Accounts without a Keycloak user are left out, with their configs
+  (section 5, step 1).
+- Sign-in lasts like in other hobby apps: one-hour tokens, and a sign-in
+  that ends only after 6 months without use (section 4.4).
+- Usernames stay case-sensitive, as today.
+
+- Older editors get the notice from a last deploy to `*.web.app`, next to
+  the update prompt and the release notes (section 6, step 1, which also
+  says why it matters).
+
+Nothing is open.
 
 ## 9. Checks that need production access
 
@@ -934,9 +1019,9 @@ All are reads. Each run needs the owner's approval.
 - The live Firestore and Storage rules, copied from the console.
 - The script's dry run, which reports:
   - accounts in total, mapped by each route, and without a Keycloak user;
-    what the latter own (configs, how many public);
-  - accounts merged into one user; username conflicts; names that differ
-    only by case;
+    what the latter own and will be left out (configs, how many public,
+    images);
+  - accounts merged into one user; username conflicts;
   - configs in total and public, the size of the full list in bytes, and
     the largest single config;
     configs whose `access` is not `[owner]`; configs whose owner has no
@@ -970,14 +1055,26 @@ All are reads. Each run needs the owner's approval.
   small, but it is a burst of requests on release day.
 - **Every desktop user has to update.** The notice says so, the web editor
   needs nothing, and local configs are unaffected.
+- **About 20 accounts and their configs are not migrated.** Their public
+  configs and links disappear. The dry run shows exactly what, before the
+  real run, and Firebase keeps a readable copy until the projects are
+  deleted.
+- **A sign-in that lasts 6 months without use** means a refresh token
+  that stays valid that long. In the web editor it is kept in the browser's
+  storage, where a script injected into the page could read it. Accepted
+  for a hobby tool with nothing more sensitive behind it than configs;
+  signing out ends it.
 - **A push to `main` is live everywhere at once**, with no nightly host in
   between. Schema changes and element changes are tried locally against a
   real editor first.
 - **Progressive loading changes how the client holds configs.** Today
   every config is complete in memory; afterwards cloud entries are light
   until clicked, while local files stay complete. The merge of the two, the
-  tree and search each have to work with both. It is the largest change to
-  existing client code, and task 5 is checked against it.
+  tree and search each have to work with both, and search runs in two
+  places (the server for cloud configs, the client for local files) that
+  must give the same answer. It is the largest change to existing client
+  code; task 3 tests the two searches against the same cases and task 5 is
+  checked against the rest.
 - **Rules nobody has read.** The live rules may allow things the API will
   not, such as editing someone else's config. That tightening is intended.
 - **No return after the release.** What makes that acceptable: rehearsals
@@ -1054,5 +1151,10 @@ What follows for this migration:
 - Drizzle migrations: https://orm.drizzle.team/docs/migrations
 - Drizzle column types and custom types: https://orm.drizzle.team/docs/column-types/pg, https://orm.drizzle.team/docs/custom-types
 - Postgres TOAST and column storage: https://www.postgresql.org/docs/current/storage-toast.html
+- Postgres trigram indexes for `LIKE` and `ILIKE`: https://www.postgresql.org/docs/current/pgtrgm.html
+- Keycloak token and session lengths, offline sessions: https://www.keycloak.org/docs/latest/server_admin/#_timeouts
+- Today's search rules: `src/routes/Filter.ts`; the editor's update prompt:
+  grid-editor `src/electron/src/updater.ts`; the scope both editors ask
+  for: grid-editor `src/electron/auth.ts`, `src/renderer/lib/auth.web.ts`
 - `sharp` (resize, WebP output, animated input): https://sharp.pixelplumbing.com/api-output#webp, https://sharp.pixelplumbing.com/api-constructor
 - Identity Toolkit `accounts:batchGet`: https://cloud.google.com/identity-platform/docs/reference/rest/v1/projects.accounts/batchGet
