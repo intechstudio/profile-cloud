@@ -1,41 +1,65 @@
-# create-svelte
+# Profile Cloud
 
-Everything you need to build a Svelte project, powered by [`create-svelte`](https://github.com/sveltejs/kit/tree/master/packages/create-svelte).
+Shares and backs up Grid Editor configs. One SvelteKit app on Node: the page
+at `/`, the web component the editor loads from `/wc/components.js`, and the
+API, with its data in Postgres.
 
-## Creating a project
+## Local development
 
-If you're seeing this, you've probably already done this step. Congrats!
+Needs Node 24 or later, Docker, and a checkout of
+[intechstudio/auth](https://github.com/intechstudio/auth) for Keycloak.
 
-```bash
-# create a new project in the current directory
-npm create svelte@latest
+1. In the auth checkout: `docker compose up -d`. Keycloak listens on
+   `http://localhost:3001`.
+2. Here: `cp .env.example .env`. The values work as they are.
+3. `npm run dev` starts Postgres from `docker-compose.yml` on
+   `localhost:5435`, then the app on `http://localhost:5200`. The server
+   applies pending migrations when it starts.
 
-# create a new project in my-app
-npm create svelte@latest my-app
+Local development uses only ports 5200 and 5435. If 5200 is taken, vite
+stops instead of moving to another port.
+
+A test user and a token for it, from the auth checkout:
+
+```sh
+node e2e/test-user.ts create                    # prints {"id","email","password"}
+node e2e/test-user.ts token <email> <password>  # prints an ID token
 ```
 
-## Developing
+Send the token as `Authorization: Bearer <token>`. The first signed-in
+request creates the user's row; a token that fails a check gets `401`.
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```bash
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5200/healthz
 ```
 
-## Building
+### Database
 
-To create a production version of your app:
+- `npm run db:migrate` applies pending migrations to `DATABASE_URL`, as the
+  server does when it starts.
+- `npm run db:reset` drops and recreates the local database, after asking
+  for "yes".
+- After a change to `src/lib/server/schema.ts`, `npx drizzle-kit generate`
+  writes the next migration to `drizzle/`. Check the SQL before committing:
+  drizzle-kit leaves out extensions and storage settings, which
+  `drizzle/0000_init.sql` adds by hand.
 
-```bash
-npm run build
+### The production image
+
+```sh
+docker compose --profile app up --build
 ```
 
-You can preview the production build with `npm run preview`.
+Builds the image from the `Dockerfile` and runs it on port 5200 against the
+same Postgres, so stop `npm run dev` first.
 
-> To deploy your app, you may need to install an [adapter](https://kit.svelte.dev/docs/adapters) for your target environment.
+## Hosting
+
+`docker-compose.hosted.yml` is what the host deploys: the app only, with
+`DATABASE_URL`, `OIDC_ISSUER` and `ORIGIN` from its environment, and a health
+check on `/healthz`. The database is a separate resource. Its user must own
+the database, so that the first migration can create the `pg_trgm`
+extension.
 
 ## Authentication
 
