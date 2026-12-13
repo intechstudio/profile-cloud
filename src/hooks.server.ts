@@ -4,7 +4,7 @@ import { bearerToken, verifyToken } from "$lib/server/auth.ts";
 import { connect, migrateDatabase, type Database } from "$lib/server/db.ts";
 import { ensureUser } from "$lib/server/users.ts";
 import { json, type Handle, type ServerInit } from "@sveltejs/kit";
-import { createRemoteJWKSet, errors } from "jose";
+import { createRemoteJWKSet } from "jose";
 
 let db: Database;
 let keys: ReturnType<typeof createRemoteJWKSet>;
@@ -34,12 +34,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.db = db;
   const token = bearerToken(event.request.headers.get("authorization"));
   if (token) {
-    const userId = await verifyToken(token, keys, issuer).catch((e) => {
-      // A failed check is the client's problem; anything else, such as
-      // Keycloak being unreachable, is ours.
-      if (e instanceof errors.JOSEError) return undefined;
-      throw e;
-    });
+    const userId = await verifyToken(token, keys, issuer);
     if (!userId) return json({ error: "invalid token" }, { status: 401 });
     await ensureUser(db, userId);
     event.locals.userId = userId;

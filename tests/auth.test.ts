@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createLocalJWKSet,
+  errors,
   exportJWK,
   generateKeyPair,
   SignJWT,
@@ -43,10 +44,7 @@ test("a valid token gives the user id", async () => {
 
 test("a token for another audience is refused", async () => {
   const token = await sign({ aud: "website" }, { expiresIn: "1h" });
-  await assert.rejects(verifyToken(token, keys, issuer), {
-    code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
-    claim: "aud",
-  });
+  assert.equal(await verifyToken(token, keys, issuer), undefined);
 });
 
 test("a token from another issuer is refused", async () => {
@@ -54,10 +52,7 @@ test("a token from another issuer is refused", async () => {
     { iss: "https://auth.intech.studio/realms/intechstudio" },
     { expiresIn: "1h" },
   );
-  await assert.rejects(verifyToken(token, keys, issuer), {
-    code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
-    claim: "iss",
-  });
+  assert.equal(await verifyToken(token, keys, issuer), undefined);
 });
 
 test("an expired token is refused", async () => {
@@ -65,31 +60,38 @@ test("an expired token is refused", async () => {
     {},
     { expiresIn: Math.floor(Date.now() / 1000) - 60 },
   );
-  await assert.rejects(verifyToken(token, keys, issuer), {
-    code: "ERR_JWT_EXPIRED",
-  });
+  assert.equal(await verifyToken(token, keys, issuer), undefined);
 });
 
 test("a token without expiry is refused", async () => {
-  await assert.rejects(verifyToken(await sign({}), keys, issuer), {
-    code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
-    claim: "exp",
-  });
+  assert.equal(await verifyToken(await sign({}), keys, issuer), undefined);
 });
 
 test("a token without a user id is refused", async () => {
   const token = await sign({ sub: undefined }, { expiresIn: "1h" });
-  await assert.rejects(verifyToken(token, keys, issuer), {
-    code: "ERR_JWT_CLAIM_VALIDATION_FAILED",
-    claim: "sub",
-  });
+  assert.equal(await verifyToken(token, keys, issuer), undefined);
 });
 
 test("a token signed with another key is refused", async () => {
   const token = await sign({}, { key: otherKey.privateKey, expiresIn: "1h" });
-  await assert.rejects(verifyToken(token, keys, issuer), {
-    code: "ERR_JWS_SIGNATURE_VERIFICATION_FAILED",
-  });
+  assert.equal(await verifyToken(token, keys, issuer), undefined);
+});
+
+test("trouble with the realm's keys is an error, not a bad token", async () => {
+  const token = await sign({}, { expiresIn: "1h" });
+  for (const failure of [
+    new errors.JOSEError(
+      "Expected 200 OK from the JSON Web Key Set HTTP response",
+    ),
+    new errors.JWKSTimeout(),
+    new errors.JWKSInvalid(),
+    new TypeError("fetch failed"),
+  ]) {
+    const failingKeys = async () => {
+      throw failure;
+    };
+    await assert.rejects(verifyToken(token, failingKeys, issuer), failure);
+  }
 });
 
 test("reads the token from a Bearer header", () => {
