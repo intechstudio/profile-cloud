@@ -1,11 +1,11 @@
 {
-  "id": "d1f02f09-84ca-49bc-92c2-75007f4db2e5",
+  "id": "ea5a41c2-fe76-439a-8896-dfa6db7a8d8f",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.config_index": {
-      "name": "config_index",
+    "public.grid_config_index": {
+      "name": "grid_config_index",
       "schema": "",
       "columns": {
         "id": {
@@ -26,14 +26,14 @@
           "primaryKey": false,
           "notNull": true
         },
-        "type": {
-          "name": "type",
+        "target": {
+          "name": "target",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "config_type": {
-          "name": "config_type",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -100,8 +100,8 @@
         }
       },
       "indexes": {
-        "config_index_search_text_idx": {
-          "name": "config_index_search_text_idx",
+        "grid_config_index_search_text_idx": {
+          "name": "grid_config_index_search_text_idx",
           "columns": [
             {
               "expression": "search_text",
@@ -116,8 +116,8 @@
           "method": "gin",
           "with": {}
         },
-        "config_index_block_names_idx": {
-          "name": "config_index_block_names_idx",
+        "grid_config_index_block_names_idx": {
+          "name": "grid_config_index_block_names_idx",
           "columns": [
             {
               "expression": "block_names",
@@ -132,8 +132,8 @@
           "method": "gin",
           "with": {}
         },
-        "config_index_owner_id_idx": {
-          "name": "config_index_owner_id_idx",
+        "grid_config_index_owner_id_idx": {
+          "name": "grid_config_index_owner_id_idx",
           "columns": [
             {
               "expression": "owner_id",
@@ -149,10 +149,10 @@
         }
       },
       "foreignKeys": {
-        "config_index_id_configs_id_fk": {
-          "name": "config_index_id_configs_id_fk",
-          "tableFrom": "config_index",
-          "tableTo": "configs",
+        "grid_config_index_id_grid_configs_id_fk": {
+          "name": "grid_config_index_id_grid_configs_id_fk",
+          "tableFrom": "grid_config_index",
+          "tableTo": "grid_configs",
           "columnsFrom": [
             "id"
           ],
@@ -162,9 +162,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "config_index_owner_id_users_id_fk": {
-          "name": "config_index_owner_id_users_id_fk",
-          "tableFrom": "config_index",
+        "grid_config_index_owner_id_users_id_fk": {
+          "name": "grid_config_index_owner_id_users_id_fk",
+          "tableFrom": "grid_config_index",
           "tableTo": "users",
           "columnsFrom": [
             "owner_id"
@@ -182,8 +182,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.configs": {
-      "name": "configs",
+    "public.grid_configs": {
+      "name": "grid_configs",
       "schema": "",
       "columns": {
         "id": {
@@ -211,14 +211,14 @@
           "notNull": true,
           "default": "''"
         },
-        "type": {
-          "name": "type",
+        "target": {
+          "name": "target",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "config_type": {
-          "name": "config_type",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -229,8 +229,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "configs": {
-          "name": "configs",
+        "payload": {
+          "name": "payload",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
@@ -289,9 +289,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "configs_owner_id_users_id_fk": {
-          "name": "configs_owner_id_users_id_fk",
-          "tableFrom": "configs",
+        "grid_configs_owner_id_users_id_fk": {
+          "name": "grid_configs_owner_id_users_id_fk",
+          "tableFrom": "grid_configs",
           "tableTo": "users",
           "columnsFrom": [
             "owner_id"

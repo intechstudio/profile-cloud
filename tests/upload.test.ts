@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shouldUpload, type CloudCopy } from "../src/lib/backup.ts";
+import { shouldUpload, type CloudCopy } from "../src/lib/upload.ts";
 import { configId } from "../src/lib/configId.ts";
 
 const me = "7d0c3f0e-2a51-4f6b-9a39-3c1f1d6c2b10";

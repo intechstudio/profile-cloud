@@ -26,17 +26,20 @@ export const users = pgTable("users", {
   createdAt: timestamptz("created_at").notNull().defaultNow(),
 });
 
-export const configs = pgTable("configs", {
+// A config saved in Grid Editor for Grid modules. The local file names three
+// fields differently: `type` is target, `configType` is kind and `configs` is
+// payload.
+export const gridConfigs = pgTable("grid_configs", {
   id: uuid("id").primaryKey(), // made by the client, the same as in the local file
   ownerId: uuid("owner_id")
     .notNull()
     .references(() => users.id),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
-  type: text("type").notNull(),
-  configType: text("config_type").notNull(), // 'profile', 'preset' or 'snippet'
+  target: text("target").notNull(), // the module or element type it is for, or 'snippet'
+  kind: text("kind").notNull(), // 'profile', 'preset' or 'snippet'
   version: jsonb("version"), // {major, minor, patch}
-  configs: jsonb("configs").notNull(), // the payload; the API does not look inside
+  payload: jsonb("payload").notNull(), // the API does not look inside
   files: jsonb("files"),
   virtualPath: text("virtual_path").notNull().default(""),
   displayName: text("display_name"),
@@ -50,18 +53,18 @@ export const configs = pgTable("configs", {
 
 // What the list shows and search looks at: one row per config that is not
 // deleted, written in the same transaction as the config.
-export const configIndex = pgTable(
-  "config_index",
+export const gridConfigIndex = pgTable(
+  "grid_config_index",
   {
     id: uuid("id")
       .primaryKey()
-      .references(() => configs.id, { onDelete: "cascade" }),
+      .references(() => gridConfigs.id, { onDelete: "cascade" }),
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => users.id),
     name: text("name").notNull(),
-    type: text("type").notNull(),
-    configType: text("config_type").notNull(),
+    target: text("target").notNull(),
+    kind: text("kind").notNull(),
     version: jsonb("version"),
     virtualPath: text("virtual_path").notNull(),
     displayName: text("display_name"),
@@ -74,15 +77,15 @@ export const configIndex = pgTable(
     blockNames: text("block_names").notNull(), // one name per line
   },
   (t) => [
-    index("config_index_search_text_idx").using(
+    index("grid_config_index_search_text_idx").using(
       "gin",
       t.searchText.op("gin_trgm_ops"),
     ),
-    index("config_index_block_names_idx").using(
+    index("grid_config_index_block_names_idx").using(
       "gin",
       t.blockNames.op("gin_trgm_ops"),
     ),
-    index("config_index_owner_id_idx").on(t.ownerId),
+    index("grid_config_index_owner_id_idx").on(t.ownerId),
   ],
 );
 
