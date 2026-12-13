@@ -37,10 +37,11 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:5200/healthz
 
 ### Database
 
-- `npm run db:migrate` applies pending migrations to `DATABASE_URL`, as the
-  server does when it starts.
-- `npm run db:reset` drops and recreates the local database, after asking
-  for "yes".
+- `npm run db:migrate` applies pending migrations to `DATABASE_URL` with
+  `drizzle-kit migrate`, as the server does when it starts.
+- `npm run db:reset` asks for "yes", then removes this project's containers
+  and its database volume (`docker compose down -v`). `npm run dev` starts
+  an empty database, and the server creates the tables.
 - After a change to `src/lib/server/schema.ts`, `npx drizzle-kit generate`
   writes the next migration to `drizzle/`. Check the SQL before committing:
   drizzle-kit leaves out extensions and storage settings, which

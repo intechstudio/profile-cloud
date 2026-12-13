@@ -15,8 +15,8 @@
     "lint": "prettier --check . && eslint .",
     "test": "node --test \"tests/*.test.ts\"",
     "format": "prettier --write .",
-    "db:reset": "bash scripts/reset-database.sh",
-    "db:migrate": "node --env-file-if-exists=.env scripts/migrate-database.ts"
+    "db:reset": "printf 'This deletes the local database. Type yes to continue: ' && read answer && [ \"$answer\" = yes ] && docker compose down -v",
+    "db:migrate": "drizzle-kit migrate"
   },
   "devDependencies": {
     "@sveltejs/adapter-auto": "^6.1.0",
