@@ -19,7 +19,6 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "devDependencies": {
-    "@sveltejs/adapter-auto": "^6.1.0",
     "@sveltejs/adapter-node": "^5.5.8",
     "@sveltejs/kit": "^2.43.5",
     "@types/pg": "^8.23.1",
