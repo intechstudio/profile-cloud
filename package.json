@@ -15,7 +15,8 @@
     "lint": "prettier --check . && eslint .",
     "test": "node --test \"tests/*.test.ts\"",
     "format": "prettier --write .",
-    "db:reset": "bash scripts/reset-database.sh"
+    "db:reset": "bash scripts/reset-database.sh",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate-database.ts"
   },
   "devDependencies": {
     "@sveltejs/adapter-auto": "^6.1.0",
