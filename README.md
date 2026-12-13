@@ -28,6 +28,8 @@ node e2e/test-user.ts token <email> <password>  # prints an ID token
 
 Send the token as `Authorization: Bearer <token>`. The first signed-in
 request creates the user's row; a token that fails a check gets `401`.
+The local Keycloak's ID tokens last 5 minutes (Keycloak's default, checked
+on 2026-12-13), so fetch a new one when requests start getting `401`.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://localhost:5200/healthz
