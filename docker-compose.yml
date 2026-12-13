@@ -1,0 +1,45 @@
+name: profile-cloud
+
+services:
+  postgres:
+    # 18 or later: the images table uses uuidv7().
+    image: postgres:18.6-alpine
+    environment:
+      POSTGRES_DB: profile_cloud
+      POSTGRES_USER: profile_cloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-profile_cloud}
+    volumes:
+      # From 18 on, the image keeps its data in a versioned folder below this.
+      - postgres:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U profile_cloud -d profile_cloud"]
+      interval: 2s
+      retries: 30
+
+  # The production image, to try it locally instead of `npm run dev`. Starts
+  # only with `--profile app`, on the same port as `npm run dev`.
+  profile-cloud:
+    build:
+      context: .
+      args:
+        PUBLIC_APP_ENV: development
+    profiles: [app]
+    environment:
+      DATABASE_URL: postgres://profile_cloud:${DB_PASSWORD:-profile_cloud}@postgres:5432/profile_cloud
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:3001/realms/intechstudio}
+      # Tokens name localhost:3001 as their issuer, but from inside this
+      # container Keycloak is reached through the host.
+      OIDC_JWKS_URL: http://host.docker.internal:3001/realms/intechstudio/protocol/openid-connect/certs
+      ORIGIN: http://localhost:5200
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:5200:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres:

@@ -1,0 +1,13 @@
+*
+!package.json
+!package-lock.json
+!.npmrc
+!Configuration.json
+!svelte.config.js
+!tsconfig.json
+!vite.config.ts
+!vite.config.webcomponent.ts
+!vite.postbuild.ts
+!src
+!static
+!drizzle
