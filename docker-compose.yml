@@ -12,7 +12,7 @@ services:
       # From 18 on, the image keeps its data in a versioned folder below this.
       - postgres:/var/lib/postgresql
     ports:
-      - "127.0.0.1:5434:5432"
+      - "127.0.0.1:5435:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U profile_cloud -d profile_cloud"]
       interval: 2s

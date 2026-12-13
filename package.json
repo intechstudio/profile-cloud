@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "dev": "docker compose up -d --wait postgres && vite dev --port 5200",
+    "dev": "docker compose up -d --wait postgres && vite dev --port 5200 --strictPort",
     "dev:webcomponent": "vite build --config vite.config.webcomponent.ts --watch",
     "build": "vite build",
     "build:webcomponent": "vite build --config vite.config.webcomponent.ts",
