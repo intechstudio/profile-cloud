@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { shouldUpload, type CloudCopy } from "../src/lib/backup.ts";
+import { configId } from "../src/lib/configId.ts";
 
 const me = "7d0c3f0e-2a51-4f6b-9a39-3c1f1d6c2b10";
 const someoneElse = "c4b8e2a7-61f0-4d3e-8f5a-0b9e7d2c1a44";
@@ -84,4 +85,31 @@ test("only the cloud copy with the file's id counts", () => {
     shouldUpload({ id: fileId, modifiedAt: 2000 }, [other, myCopy(1000)], me),
     true,
   );
+});
+
+// The id cases of section 4.2 that backup decides.
+
+test("a file whose id is someone else's cloud config is not backed up", () => {
+  const theirs = { id: fileId, ownerId: someoneElse, modifiedAt: 1000 };
+  assert.equal(
+    shouldUpload({ id: fileId, modifiedAt: 2000 }, [theirs], me),
+    false,
+  );
+});
+
+test("a file with an old cloudId is backed up to its migrated cloud copy", () => {
+  const firestoreId = "0aPmJ8sXkL2qRtVwYz3B";
+  const migrated = { id: configId(firestoreId), ownerId: me, modifiedAt: 1000 };
+  const file = { id: fileId, cloudId: firestoreId, modifiedAt: 1001 };
+  // The file is always a moment newer than the migrated copy: uploaded once.
+  assert.equal(shouldUpload(file, [migrated], me), true);
+  assert.equal(
+    shouldUpload({ ...file, modifiedAt: 1000 }, [migrated], me),
+    false,
+  );
+});
+
+test("a file with an uppercase id matches its cloud copy", () => {
+  const file = { id: fileId.toUpperCase(), modifiedAt: 2000 };
+  assert.equal(shouldUpload(file, [myCopy(1000)], me), true);
 });
