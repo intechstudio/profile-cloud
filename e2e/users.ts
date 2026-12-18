@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { AUTH_DIR, USERS_FILE } from "./env.ts";
+import { AUTH_DIR, ISSUER, USERS_FILE } from "./env.ts";
 
 export interface TestUser {
   id: string;
@@ -20,7 +20,13 @@ async function testUser(...args: string[]) {
     process.execPath,
     ["e2e/test-user.ts", ...args],
     // The script reads the auth checkout's .env from its working directory.
-    { cwd: AUTH_DIR },
+    // AUTH_URL is pinned to the local Keycloak: an AUTH_URL in that .env, set
+    // to run its scripts on the hosted Keycloak, must not put test users in
+    // production. An address already in the environment wins over the .env.
+    {
+      cwd: AUTH_DIR,
+      env: { ...process.env, AUTH_URL: new URL(ISSUER).origin },
+    },
   );
   return stdout;
 }
