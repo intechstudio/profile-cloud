@@ -207,7 +207,7 @@ test("an animated GIF stays animated", async () => {
   assert.deepEqual([row.width, row.height], [240, 120]);
 });
 
-test("a wrong type, a file over 10 MB and an upload without sign-in are refused, and nothing is stored", async () => {
+test("a wrong type, a file over 10 MB, an image with too many pixels and an upload without sign-in are refused, and nothing is stored", async () => {
   const before = await storedImages();
 
   const svg = await upload(await fixture("drawing.svg"));
@@ -230,6 +230,16 @@ test("a wrong type, a file over 10 MB and an upload without sign-in are refused,
   const tooLarge = await upload(huge);
   assert.equal(tooLarge.status, 413);
   assert.match((await tooLarge.json()).error, /10 MB/);
+
+  // A 310 KB PNG that would decode to 100 million pixels.
+  const bomb = await sharp({
+    create: { width: 10000, height: 10000, channels: 3, background: "#fff" },
+  })
+    .png()
+    .toBuffer();
+  const tooManyPixels = await upload(bomb);
+  assert.equal(tooManyPixels.status, 413);
+  assert.match((await tooManyPixels.json()).error, /too many pixels/);
 
   const signedOut = await upload(await fixture("animated.gif"), {
     signedIn: false,
