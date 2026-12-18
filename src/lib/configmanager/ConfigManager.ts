@@ -1,5 +1,11 @@
 import { v4 as uuidv4 } from "uuid";
-import { derived, writable, type Readable, type Writable } from "svelte/store";
+import {
+  derived,
+  get,
+  writable,
+  type Readable,
+  type Writable,
+} from "svelte/store";
 import { api, ApiError } from "../api";
 import { configId, localConfigId } from "../configId";
 import {
@@ -9,6 +15,7 @@ import {
   type Config,
   type LocalConfig,
 } from "../schemas";
+import { filesToUpload } from "../upload";
 import { parentIframeCommunication } from "../utils";
 
 // The ids of the cloud configs the server found for a search, and the text
@@ -27,7 +34,8 @@ export interface ConfigManager {
   watchState(node: HTMLElement): { destroy(): void };
   complete(config: Config): Promise<Config>;
   saveConfig(config: BaseConfig, createMissingConfigs: boolean): Promise<void>;
-  uploadConfig(config: Config): Promise<void>;
+  // Resolves to the copy written when the id was someone else's.
+  uploadConfig(config: Config): Promise<{ copy?: string }>;
   downloadConfig(config: Config): Promise<void>;
   copyConfig(config: Config): Promise<void>;
   deleteConfig(config: Config): Promise<void>;
@@ -38,6 +46,11 @@ export interface ConfigManager {
   hasLocalFile(config: Config): boolean;
   showConfigInFolder(config: Config): Promise<void>;
 }
+
+// Whether the editor has a folder of configs, from its answer to
+// profileCloudMounted: false in the web editor, where the element is
+// cloud-only; undefined from an editor older than the move off Firebase.
+export const fileAccess = writable<boolean | undefined>(undefined);
 
 // The local files as the editor last sent them, shared by every manager,
 // and the ids that more than one file holds.
@@ -103,6 +116,8 @@ export function updateLocalConfigs(entries: unknown[]) {
 }
 
 const STATE_INTERVAL_MS = 60_000;
+// How long Upload waits for the editor to list the copy it wrote.
+const LIST_WAIT_MS = 15_000;
 
 // The fields of a config file, without what the client ignores: the old
 // cloudId, owner and localId go with the next save (plan section 4.2).
@@ -145,8 +160,20 @@ function errorText(e: unknown) {
   return String((e as { data?: unknown })?.data ?? e);
 }
 
+// The time of a file to store with its cloud copy, in whole milliseconds as
+// the server keeps it. An editor without file times gives none.
+function fileTime(local: LocalConfig) {
+  return local.fileModifiedAt === undefined
+    ? undefined
+    : new Date(Math.floor(local.fileModifiedAt));
+}
+
 // Writes a config file through the editor. Never waits for the network.
-async function writeFile(file: BaseConfig & { fileName?: string }) {
+// setFileModifiedAt gives the file that time: the cloud copy's, for a file
+// written from the cloud version.
+async function writeFile(
+  file: BaseConfig & { fileName?: string; setFileModifiedAt?: number },
+) {
   await parentIframeCommunication({
     windowPostMessageName: "configImportCommunication",
     dataForParent: file,
@@ -166,6 +193,8 @@ export function createConfigManager(observer: {
   // updatedAt is not older than the list entry's.
   const details = new Map<string, CloudConfig>();
   let merged = new Map<string, Merged>();
+  // Whether `cloud` is the current user's list: backup waits for it.
+  let listLoaded = false;
   let items = new Map<string, Config>();
 
   const configs: Writable<Config[]> = writable();
@@ -239,15 +268,20 @@ export function createConfigManager(observer: {
     configs.set(list);
   }
 
-  async function loadList() {
+  // Loads the cloud list, then checks backup: at start, at sign-in and on
+  // Refresh. After backup's own uploads the list is loaded without a check,
+  // so a failed upload waits for the next check.
+  async function loadList({ check = true } = {}) {
     const seq = ++listSeq;
     try {
       const list = await api.listConfigs();
       if (seq !== listSeq) return;
       cloud = new Map(list.configs.map((c) => [c.id, c]));
+      listLoaded = true;
       listState.set(list.state);
       latestState.set(list.state);
       configsUpdated();
+      if (check) checkBackup();
       // The hits of an active search were found in the old list: a config
       // that is new, or renamed to match, would stay hidden.
       if (lastSearch) searchCloud(lastSearch);
@@ -303,13 +337,16 @@ export function createConfigManager(observer: {
     };
   }
 
-  // Refresh: the cloud list again, and the editor re-reads the folder. Not
-  // awaited: an editor that does not know the message never answers it.
+  // Refresh: the cloud list again, and the editor re-reads the folder. Only
+  // an editor with file access knows the message. Not awaited: the new list
+  // arrives as a localConfigs message, which checks backup.
   async function refresh() {
-    parentIframeCommunication({
-      windowPostMessageName: "refreshLocalConfigs",
-      dataForParent: {},
-    }).catch(() => {});
+    if (get(fileAccess) === true) {
+      parentIframeCommunication({
+        windowPostMessageName: "refreshLocalConfigs",
+        dataForParent: {},
+      }).catch(() => {});
+    }
     await loadList();
   }
 
@@ -378,20 +415,74 @@ export function createConfigManager(observer: {
     return result as BaseConfig;
   }
 
-  // Until the backup rule of the local folder replaces it, a save while
-  // signed in sends the config to its cloud copy in the background, as
-  // saving did before.
-  function backup(config: BaseConfig) {
-    api
-      .putConfig(config.id, config)
-      .then((saved) => {
-        details.set(saved.id, saved);
-        reload();
-      })
-      .catch((e) => {
+  // Configs created in the editor while signed in. Each gets its cloud copy
+  // once its file is listed, with the file's time; a failed upload is tried
+  // again at the next check. Forgotten on a change of user.
+  const pendingCreates = new Set<string>();
+  let backupRunning = false;
+  let backupAgain = false;
+
+  // Backup: while signed in, a file with a cloud copy of the user's own is
+  // uploaded when it is newer than the copy. It only uploads: it never
+  // changes a file and never deletes in the cloud. One run at a time; a
+  // check asked for during a run starts another one after it.
+  function checkBackup() {
+    if (backupRunning) {
+      backupAgain = true;
+      return;
+    }
+    backupRunning = true;
+    runBackup().finally(() => {
+      backupRunning = false;
+      if (backupAgain) {
+        backupAgain = false;
+        checkBackup();
+      }
+    });
+  }
+
+  async function runBackup() {
+    const me = api.userId();
+    if (!me || !listLoaded || get(fileAccess) === false) return;
+    const copies = [...cloud.values()].map((c) => ({
+      id: c.id,
+      ownerId: c.owner,
+      modifiedAt: c.modifiedAt.getTime(),
+    }));
+    const files = latestLocalConfigs.map((local) => ({
+      id: local.id,
+      cloudId: local.cloudId,
+      modifiedAt: local.fileModifiedAt ?? NaN,
+      local,
+    }));
+    const newer = filesToUpload(files, copies, me);
+    const created = files.filter(
+      (f) =>
+        pendingCreates.has(localConfigId(f)) &&
+        !duplicateIds.has(localConfigId(f)),
+    );
+    let uploaded = false;
+    for (const { local } of [...created, ...newer]) {
+      if (api.userId() !== me) return;
+      const id = localConfigId(local);
+      try {
+        const saved = await api.putConfig(id, {
+          ...fileFields({ ...local, id }),
+          modifiedAt: fileTime(local) ?? local.modifiedAt,
+        });
+        pendingCreates.delete(id);
+        details.set(id, saved);
+        cloud.set(id, saved);
+        uploaded = true;
+      } catch (e) {
         if (e instanceof ApiError && e.cancelled) return;
-        sendLog("fail", `Backup of '${config.name}' failed. ${errorText(e)}`);
-      });
+        sendLog("fail", `Backup of '${local.name}' failed. ${errorText(e)}`);
+      }
+    }
+    if (uploaded) {
+      configsUpdated();
+      loadList({ check: false }).catch(() => {});
+    }
   }
 
   // No user-facing message here: this is the atomic per-config save. A batch
@@ -407,11 +498,36 @@ export function createConfigManager(observer: {
     }
     full = fileFields({ ...full, modifiedAt: new Date() });
     const me = api.userId();
-    const ownCopy = entry?.cloud && entry.cloud.owner === me;
+    const ownCopy = me !== undefined && entry?.cloud?.owner === me;
 
-    if (createMissingConfigs || entry?.local) {
-      await writeFile({ ...full, fileName: entry?.local?.fileName });
-      if (me && (createMissingConfigs || ownCopy)) backup(full);
+    // Without a folder every config is in the cloud, and saving needs the
+    // user signed in.
+    if (get(fileAccess) === false) {
+      if (!me) throw new Error("Sign in to save configs.");
+      if (!createMissingConfigs && !ownCopy) return;
+      const saved = await api.putConfig(id, full);
+      details.set(id, saved);
+      await loadList();
+      return;
+    }
+    if (entry?.local) {
+      // Saving the shown one of two files with one id makes it a config of
+      // its own: it gets a new id, and the other keeps the id and its cloud
+      // copy. While signed in, the new config gets a cloud copy as a newly
+      // created one does.
+      if (duplicateIds.has(id)) {
+        full = { ...full, id: uuidv4(), createdAt: full.modifiedAt };
+        if (me) pendingCreates.add(full.id);
+      }
+      // Backup follows the file by its time.
+      await writeFile({ ...full, fileName: entry.local.fileName });
+      return;
+    }
+    if (createMissingConfigs) {
+      // Created in the editor while signed in: it gets a cloud copy once
+      // the editor lists the file.
+      if (me) pendingCreates.add(id);
+      await writeFile(full);
       return;
     }
     // One's own config that is only in the cloud is changed there directly.
@@ -422,34 +538,90 @@ export function createConfigManager(observer: {
     }
   }
 
-  // Upload, on purpose: waits for the server.
+  // Resolves with the file once the editor lists it.
+  function listedFile(id: string) {
+    return new Promise<LocalConfig>((resolve, reject) => {
+      const find = () => latestLocalConfigs.find((l) => l.id === id);
+      const done = (file: LocalConfig | undefined, error?: Error) => {
+        localConfigsChangeListeners.delete(listener);
+        clearTimeout(timer);
+        if (file) resolve(file);
+        else reject(error);
+      };
+      const listener = () => {
+        const file = find();
+        if (file) done(file);
+      };
+      const timer = setTimeout(
+        () => done(undefined, new Error("The editor did not list the copy.")),
+        LIST_WAIT_MS,
+      );
+      localConfigsChangeListeners.add(listener);
+      listener();
+    });
+  }
+
+  // Upload, on purpose: writes the cloud only, waits for the server and
+  // reports the result. The cloud copy keeps the file's time. If the id is
+  // someone else's config, the file stays as it is: a copy with a new id is
+  // written next to it, as Import does, and the copy is uploaded.
   async function uploadConfig(config: Config) {
-    const full = await complete(config);
-    const saved = await api.putConfig(config.id, fileFields(full));
-    details.set(saved.id, saved);
+    const local = merged.get(config.id)?.local;
+    if (!local) throw new Error("Only a file on this computer can be uploaded.");
+    try {
+      await upload(config.id, local);
+      return {};
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409)) throw e;
+    }
+    const copy = importCopy(fileFields({ ...local, id: config.id }));
+    await writeFile(copy);
+    await upload(copy.id, await listedFile(copy.id));
+    return { copy: copy.name };
+  }
+
+  async function upload(id: string, local: LocalConfig) {
+    const saved = await api.putConfig(id, {
+      ...fileFields({ ...local, id }),
+      modifiedAt: fileTime(local) ?? local.modifiedAt,
+    });
+    details.set(id, saved);
     await loadList();
   }
 
-  // Takes a cloud config into the local folder under its id.
+  // Get the cloud version of one's own config: the file is written with the
+  // same id and the cloud copy's time, over the file already there if there
+  // is one (the panel asks first).
   async function downloadConfig(config: Config) {
-    const full = await complete(config);
-    await writeFile(fileFields(full));
+    const detail = await fetchDetail(config.id);
+    const local = merged.get(config.id)?.local;
+    await writeFile({
+      ...fileFields(detail),
+      fileName: local?.fileName,
+      ...(get(fileAccess) === true
+        ? { setFileModifiedAt: detail.modifiedAt.getTime() }
+        : {}),
+    });
   }
 
+  // A copy with a new id, not tied to the original.
+  function importCopy(config: BaseConfig): BaseConfig {
+    const now = new Date();
+    return {
+      ...config,
+      id: uuidv4(),
+      name: `Copy of ${config.name}`,
+      displayName: undefined,
+      createdAt: now,
+      modifiedAt: now,
+    };
+  }
+
+  // Import, and Create a copy: a new file with a new id and no cloud copy,
+  // even while signed in, until Upload.
   async function copyConfig(config: Config) {
     const full = await complete(config);
-    const now = new Date();
-    await saveConfig(
-      {
-        ...fileFields(full),
-        id: uuidv4(),
-        name: `Copy of ${full.name}`,
-        displayName: undefined,
-        createdAt: now,
-        modifiedAt: now,
-      },
-      true,
-    );
+    await writeFile(importCopy(fileFields(full)));
   }
 
   async function deleteConfig(config: Config) {
@@ -515,6 +687,8 @@ export function createConfigManager(observer: {
   // The API client has cancelled every call still running for them.
   const stopUserChange = api.onUserChange(() => {
     cloud = new Map();
+    listLoaded = false;
+    pendingCreates.clear();
     details.clear();
     listState.set(undefined);
     latestState.set(undefined);
@@ -524,7 +698,11 @@ export function createConfigManager(observer: {
     reload();
   });
 
-  const localConfigsChangeListener = () => configsUpdated();
+  // A change in the folder: the list, and a backup check.
+  const localConfigsChangeListener = () => {
+    configsUpdated();
+    checkBackup();
+  };
   localConfigsChangeListeners.add(localConfigsChangeListener);
 
   function cancel() {

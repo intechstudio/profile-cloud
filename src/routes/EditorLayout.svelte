@@ -31,6 +31,7 @@
   } from "../lib/utils";
   import {
     createConfigManager,
+    fileAccess,
     updateLocalConfigs,
   } from "../lib/configmanager/ConfigManager";
   import { submitAnalytics } from "./analytics";
@@ -643,34 +644,34 @@
   // reports the result.
   async function handleSyncConfig(
     config: Config | undefined,
-    forceCopy = false,
+    action: "copy" | "download" | "upload",
   ) {
     if (typeof config === "undefined") {
       return;
     }
 
-    if (
-      !forceCopy &&
-      config.isEditable &&
-      !config.inCloud &&
-      !$userAccountService.account
-    ) {
+    if (action === "upload" && !$userAccountService.account) {
       loginToProfileCloud();
       return;
     }
-    const makeCopy = forceCopy || !config.isEditable;
     const cm = get(config_manager);
-    pendingNewConfigScroll = makeCopy || !config.onComputer;
-    const action = makeCopy
-      ? "Created a copy of"
-      : !config.onComputer
-        ? "Downloaded"
-        : "Uploaded";
+    pendingNewConfigScroll = action !== "upload";
     try {
-      if (makeCopy) await cm?.copyConfig(config);
-      else if (!config.onComputer) await cm?.downloadConfig(config);
-      else await cm?.uploadConfig(config);
-      sendLog("success", `${action} '${config.name}'`);
+      if (action === "copy") {
+        await cm?.copyConfig(config);
+        sendLog("success", `Created a copy of '${config.name}'`);
+      } else if (action === "download") {
+        await cm?.downloadConfig(config);
+        sendLog("success", `Got the cloud version of '${config.name}'`);
+      } else {
+        const result = await cm?.uploadConfig(config);
+        sendLog(
+          "success",
+          result?.copy
+            ? `The id of '${config.name}' belongs to another user's config, so it was uploaded as a copy, '${result.copy}'`
+            : `Uploaded '${config.name}'`,
+        );
+      }
     } catch (e) {
       pendingNewConfigScroll = false;
       sendLog("fail", `Failed to sync '${config.name}'. ${errorText(e)}`);
@@ -802,6 +803,12 @@
           title="Hide community configs"
         /></BlockRow
       >
+      {#if $fileAccess === false}
+        <p class="cloud-only" data-testid="cloud-only">
+          Cloud only: this editor has no folder of configs. Configs are saved
+          to Profile Cloud while you are signed in.
+        </p>
+      {/if}
     </BlockColumn>
   {/if}
 
@@ -812,7 +819,7 @@
           <ConfigTree
             {configs}
             scrollToSelectionTrigger={scrollToSelectedConfigTrigger}
-            on:create-copy={(e) => handleSyncConfig(e.detail, true)}
+            on:create-copy={(e) => handleSyncConfig(e.detail, "copy")}
           />
         </div></GridPane
       >
@@ -856,41 +863,60 @@
               {@const config = configs.find(
                 (e) => e.id === $selected_config?.id,
               )}
+              <!-- Copy, Download and Upload each need a file: hidden in
+                   the web editor, which has no folder. -->
               {#key config?.id}
-                <span class="testid" data-testid="action-copy">
-                  <IconButton
-                    iconPath="importIcon"
-                    tooltipText="Create a copy"
-                    tooltipDelay={0}
-                    stopPropagation
-                    disabled={!config}
-                    onClick={() => handleSyncConfig(config, true)}
-                  />
-                </span>
-                <span class="testid" data-testid="action-download">
-                  <IconButton
-                    iconPath="download"
-                    tooltipText="Download"
-                    tooltipDelay={0}
-                    stopPropagation
-                    disabled={!config ||
-                      !config.isEditable ||
-                      config.onComputer}
-                    onClick={() => handleSyncConfig(config)}
-                  />
-                </span>
-                <span class="testid" data-testid="action-upload">
-                  <IconButton
-                    iconPath="move_to_cloud_02"
-                    tooltipText="Upload"
-                    tooltipDelay={0}
-                    stopPropagation
-                    disabled={!config ||
-                      !config.isEditable ||
-                      config.inCloud}
-                    onClick={() => handleSyncConfig(config)}
-                  />
-                </span>
+                {#if $fileAccess !== false}
+                  <span class="testid" data-testid="action-copy">
+                    <IconButton
+                      iconPath="importIcon"
+                      tooltipText="Create a copy"
+                      tooltipDelay={0}
+                      stopPropagation
+                      disabled={!config}
+                      onClick={() => handleSyncConfig(config, "copy")}
+                    />
+                  </span>
+                  <span class="testid" data-testid="action-download">
+                    {#if config?.onComputer}
+                      <IconButton
+                        iconPath="download"
+                        tooltipText="Get the cloud version"
+                        tooltipExtendedText={`Replace the file of '${config.name}' with its cloud version?`}
+                        disabled={!config.isEditable || !config.inCloud}
+                        tooltipButtons={[
+                          { label: "Cancel", handler: undefined },
+                          {
+                            label: "Confirm",
+                            handler: () => handleSyncConfig(config, "download"),
+                          },
+                        ]}
+                      />
+                    {:else}
+                      <IconButton
+                        iconPath="download"
+                        tooltipText="Download"
+                        tooltipDelay={0}
+                        stopPropagation
+                        disabled={!config || !config.isEditable}
+                        onClick={() => handleSyncConfig(config, "download")}
+                      />
+                    {/if}
+                  </span>
+                  <span class="testid" data-testid="action-upload">
+                    <IconButton
+                      iconPath="move_to_cloud_02"
+                      tooltipText="Upload"
+                      tooltipDelay={0}
+                      stopPropagation
+                      disabled={!config ||
+                        !config.isEditable ||
+                        !config.onComputer ||
+                        config.inCloud}
+                      onClick={() => handleSyncConfig(config, "upload")}
+                    />
+                  </span>
+                {/if}
               {/key}
             </svelte:fragment>
             <svelte:fragment slot="import-config-browser-button">
@@ -988,6 +1014,12 @@
   /* Wraps a uikit button that cannot carry a data-testid itself. */
   .testid {
     display: contents;
+  }
+
+  .cloud-only {
+    margin: 0;
+    font-size: 0.85em;
+    color: var(--foreground-muted);
   }
 
   .refresh {

@@ -8,7 +8,10 @@
     highlightMatches,
     searchText,
   } from "./../../../routes/Filter";
-  import type { CloudHits } from "../../configmanager/ConfigManager";
+  import {
+    fileAccess,
+    type CloudHits,
+  } from "../../configmanager/ConfigManager";
   import {
     selected_config,
     selected_node_id,
@@ -605,6 +608,8 @@
         {
           text: [`Create a copy`, ``],
           handler: () => dispatch("create-copy", item),
+          // A copy is a new file: there is none without a folder.
+          isDisabled: () => get(fileAccess) === false,
         },
         {
           text: [`Rename`, ``],

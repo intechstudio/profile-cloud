@@ -69,6 +69,9 @@ export type Config = BaseConfig & {
 export const LocalConfigSchema = BaseConfigSchema.extend({
   cloudId: z.string().optional(),
   fileName: z.string(),
+  // The file's modified time in milliseconds, as the editor reads it. An
+  // editor from before the move off Firebase does not send it.
+  fileModifiedAt: z.number().optional(),
 });
 
 export type LocalConfig = z.infer<typeof LocalConfigSchema>;

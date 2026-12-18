@@ -6,6 +6,7 @@
   import EditorLayout from "./EditorLayout.svelte";
   import BrowserLayout from "./BrowserLayout.svelte";
   import { mode_store } from "./mode.store";
+  import { fileAccess } from "../lib/configmanager/ConfigManager";
 
   const display = getContext("display");
   let isEditorVersionCompatible = true;
@@ -21,6 +22,7 @@
 
   onMount(async () => {
     let editorVersionResponse = await profileCloudMounted();
+    fileAccess.set(editorVersionResponse.fileAccess);
     if (
       editorVersionResponse.data &&
       compareSemVer(editorVersionResponse.data, "1.2.45") >= 0
