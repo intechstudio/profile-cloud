@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shouldUpload, type CloudCopy } from "../src/lib/upload.ts";
+import {
+  filesToUpload,
+  shouldUpload,
+  type CloudCopy,
+} from "../src/lib/upload.ts";
 import { configId } from "../src/lib/configId.ts";
 
 const me = "7d0c3f0e-2a51-4f6b-9a39-3c1f1d6c2b10";
@@ -112,4 +116,11 @@ test("a file with an old cloudId is backed up to its migrated cloud copy", () =>
 test("a file with an uppercase id matches its cloud copy", () => {
   const file = { id: fileId.toUpperCase(), modifiedAt: 2000 };
   assert.equal(shouldUpload(file, [myCopy(1000)], me), true);
+});
+
+test("two files with one id: neither is backed up until only one holds it", () => {
+  const original = { id: fileId, modifiedAt: 2000 };
+  const duplicate = { id: fileId.toUpperCase(), modifiedAt: 3000 };
+  assert.deepEqual(filesToUpload([original, duplicate], [myCopy(1000)], me), []);
+  assert.deepEqual(filesToUpload([original], [myCopy(1000)], me), [original]);
 });

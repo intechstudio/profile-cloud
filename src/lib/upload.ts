@@ -27,3 +27,22 @@ export function shouldUpload(
   // of a millisecond would otherwise look newer than its own upload forever.
   return Math.floor(file.modifiedAt) > copy.modifiedAt;
 }
+
+// The files backup uploads now, in order. An id that more than one file
+// holds is skipped until only one holds it: neither file is the config.
+export function filesToUpload<F extends LocalFile>(
+  files: F[],
+  cloudCopies: CloudCopy[],
+  userId: string | undefined,
+) {
+  const holders = new Map<string, number>();
+  for (const file of files) {
+    const id = localConfigId(file);
+    holders.set(id, (holders.get(id) ?? 0) + 1);
+  }
+  return files.filter(
+    (file) =>
+      holders.get(localConfigId(file)) === 1 &&
+      shouldUpload(file, cloudCopies, userId),
+  );
+}
