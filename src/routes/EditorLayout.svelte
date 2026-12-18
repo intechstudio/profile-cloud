@@ -371,18 +371,26 @@
     stateWatch = get(config_manager)?.watchState(mainElement);
     // Registered after the config manager's own listener, so the list has
     // already been cleared for the new user when this runs.
-    stopUserChange = api.onUserChange(forgetSelectionOfPreviousUser);
+    previousUser = api.userId();
+    stopUserChange = api.onUserChange((userId) => {
+      forgetSelectionOfPreviousUser(previousUser);
+      previousUser = userId;
+    });
   });
 
   let stateWatch: { destroy(): void } | undefined;
   let stopUserChange: (() => void) | undefined;
+  let previousUser: string | undefined;
 
   // A change of user empties the cloud part of the list until the new
   // user's list loads. A selected config, or a preset of one, that is no
   // longer listed leaves the card and the editor's overlay, so nothing of
   // the previous user's private configs stays on screen. The tree then
-  // selects the closest listed config.
-  function forgetSelectionOfPreviousUser() {
+  // selects the closest listed config. A signed-out user cannot have a
+  // private config selected, and a public one is listed again for the new
+  // user, so those selections stay.
+  function forgetSelectionOfPreviousUser(previous: string | undefined) {
+    if (previous === undefined || get(selected_config)?.public) return;
     const nodeId = get(selected_node_id);
     const id =
       get(selected_config)?.id ??
