@@ -1,6 +1,8 @@
 # End-to-end tests for configs, the folder and the cloud
 
-Status: **proposal for review, 2026-12-18.** Few unit tests, and one suite
+Status: **decided on 2026-12-18.** The suite lives in this repo under
+`e2e/`, as proposed below, and is a task of its own in section 7 of
+`docs/firebase-migration-plan.md`. Few unit tests, and one suite
 that drives a real editor against a real Profile Cloud, Postgres and
 Keycloak. It manages configs on connected and virtual modules. It checks
 local saves with no internet and backup while signed in, and it proves that
@@ -134,7 +136,7 @@ are byte for byte the same with the same times; Upload added a new file and
 left A's alone. No row of B's carries an id of A's files, and A's rows
 changed only through A's own uploads. B's panel never shows a private
 config of A's. Back as A, an edit to A's file goes up to A's row.
-*Replaces:* the owner's requirement itself. It needs the rule proposed in
+*Replaces:* the owner's requirement itself. It needs the rule decided in
 `docs/editor-upgrade-scenarios.md`.
 
 **4. Files from before the cutover.** *Setup:* migrated rows for A, with

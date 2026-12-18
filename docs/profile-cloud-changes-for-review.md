@@ -67,7 +67,8 @@ configs back on another computer.
   original file stays as it was.
 - **A config file duplicated in the file system** (for example copied in
   Finder) is not backed up while both copies exist. Saving one of them in
-  the editor makes it a config of its own; the other keeps the cloud copy.
+  the editor makes it a config of its own, which goes to the cloud right
+  away if you are signed in; the other keeps the cloud copy.
   Nothing renames or splits a file by itself.
 
 ## What to expect at the release

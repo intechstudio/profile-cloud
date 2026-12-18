@@ -6,7 +6,10 @@ handling of the local folder against the cloud decided on 2026-11-26
 (section 4.7); the remaining owner's choices answered on 2026-12-07
 (section 8); what an editor update and another account on the same
 computer do to local files decided on 2026-12-18 (sections 1, 4.2, 4.4,
-4.6, 4.8, 4.9, 4.11, 6 and 7). Nothing in this document is built.**
+4.6, 4.8, 4.9, 4.11, 6 and 7). Built on `feat/firebase-migration`: the id
+and backup rules, the server foundation and the API, whose tasks are done;
+the images and the migration script, written but with their tasks still
+open. Nothing else is built yet.**
 
 Profile Cloud exists for two things: **sharing configs** and **backing them
 up**. The configs a user works with are files in the editor's
@@ -669,7 +672,9 @@ and neither computer's file is touched.
   the log that names both. One of them is shown, as today. Decided on
   2026-12-18: backup skips that id while more than one file holds it. When
   the user saves one of them from the editor, that one gets a new id and
-  becomes its own config; the other keeps the id and its cloud copy. Nothing
+  becomes its own config; the other keeps the id and its cloud copy. The
+  new config follows "Create, signed in": while signed in it gets a cloud
+  copy right away, and signed out it stays local until Upload. Nothing
   renames or re-ids a file on its own.
 
 **First start after the cutover.** A file's modified time is always a moment
