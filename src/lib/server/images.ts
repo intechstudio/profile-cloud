@@ -47,6 +47,7 @@ function isAcceptedFormat(input: Uint8Array) {
 // Bytes in, a WebP out, or a refusal. Metadata is dropped: sharp keeps none
 // unless asked. `animated: false` keeps only the first frame of an
 // animation, for an animation that is too large otherwise.
+// The migration script uses it for old animations that stay over 500 KB.
 export async function reworkImage(
   input: Uint8Array,
   { animated = true } = {},
@@ -96,9 +97,10 @@ export async function reworkImage(
   };
 }
 
-// The migration script passes the id the image had in Firebase.
+// The migration script passes the id the image had in Firebase, and its
+// transaction as db.
 export async function putImage(
-  db: Database,
+  db: Pick<Database, "insert">,
   ownerId: string,
   image: Reworked,
   id?: string,
