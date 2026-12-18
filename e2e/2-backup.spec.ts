@@ -136,7 +136,7 @@ test("a signed-in user's configs are backed up to the cloud", async ({
     await expect
       .poll(() => panel.where(dropped.id))
       .toEqual({ computer: true, cloud: false });
-    await panel.refresh();
+    await panel.refreshAndSettle();
     expect(puts(from)).toEqual([]);
     expect(await db.config(dropped.id)).toBeUndefined();
   });
@@ -198,9 +198,7 @@ test("a signed-in user's configs are backed up to the cloud", async ({
     expect(fileTime((await file(ids.diskDelete))!)).toBe(
       copy.modifiedAt.getTime(),
     );
-    await panel.refresh();
-    // Time for a backup check to send what it would.
-    await editor.window.waitForTimeout(2000);
+    await panel.refreshAndSettle();
     expect(puts(fromDownload)).toEqual([]);
     expect(await db.config(ids.diskDelete)).toEqual(copy);
   });

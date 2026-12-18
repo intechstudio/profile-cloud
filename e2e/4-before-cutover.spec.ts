@@ -114,7 +114,7 @@ test("files from before the cutover line up with their migrated copies", async (
         .poll(async () => (await db.config(idOf(name)))?.modifiedAt.getTime())
         .toBe(Math.floor(before[name].modifiedMs));
     }
-    await panel.refresh();
+    await panel.refreshAndSettle();
     for (const name of matched) {
       expect(puts(idOf(name)), name).toHaveLength(1);
     }
@@ -130,6 +130,7 @@ test("files from before the cutover line up with their migrated copies", async (
 
   await test.step("the id two files hold is not uploaded", async (step) => {
     waitsFor(step, "duplicateIds");
+    await panel.refreshAndSettle();
     expect(puts(idOf(duplicates[0]))).toEqual([]);
   });
 

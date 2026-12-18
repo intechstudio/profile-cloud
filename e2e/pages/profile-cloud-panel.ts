@@ -77,6 +77,13 @@ export class ProfileCloudPanel {
     await list;
   }
 
+  // Refresh, then time for the backup check the new list starts to send what
+  // it would: refresh() returns before that check's PUTs go out.
+  async refreshAndSettle() {
+    await this.refresh();
+    await this.page.waitForTimeout(2000);
+  }
+
   item(id: string) {
     return this.element.locator(
       `[data-testid="config-item"][data-config-id="${id}"]`,
