@@ -138,7 +138,8 @@ export function createConfigManager(observer: {
         public: copy?.public,
         updatedAt: copy?.updatedAt,
         isEditable: true,
-        syncStatus: copy ? "synced" : "local",
+        onComputer: true,
+        inCloud: copy !== undefined,
         temporaryGraphPath: local.virtualPath,
         light: false,
       };
@@ -147,7 +148,8 @@ export function createConfigManager(observer: {
     return {
       ...config,
       isEditable: me !== undefined && config.owner === me,
-      syncStatus: "cloud",
+      onComputer: false,
+      inCloud: true,
       temporaryGraphPath: config.virtualPath,
     };
   }

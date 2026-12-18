@@ -109,7 +109,7 @@ export function matches(
     return true;
   }
 
-  if (config.syncStatus === "cloud" && cloudHits?.q === searchText(filter)) {
+  if (!config.onComputer && cloudHits?.q === searchText(filter)) {
     return cloudHits.ids.has(config.id);
   }
 

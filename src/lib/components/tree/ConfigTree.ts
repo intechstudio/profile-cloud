@@ -52,7 +52,8 @@ export namespace Tree {
       name,
       configType: "preset",
       isEditable: false,
-      syncStatus: "local",
+      onComputer: true,
+      inCloud: false,
       public: false,
       modifiedAt: new Date(),
       description: "",
@@ -276,7 +277,7 @@ export namespace Tree {
 
     const cm = get(config_manager);
     const isMine = (e: Config) =>
-      e.syncStatus !== "cloud" || e.owner === cm?.getCurrentOwnerId();
+      e.onComputer || e.owner === cm?.getCurrentOwnerId();
 
     my_configs.addChild(
       ...configs

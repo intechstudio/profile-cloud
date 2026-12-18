@@ -120,7 +120,7 @@
           // Unhide groups that may be hiding the linked config
           const currentOwnerId = cm?.getCurrentOwnerId();
           const isMyConfig =
-            matchedConfig.syncStatus !== "cloud" ||
+            matchedConfig.onComputer ||
             matchedConfig.owner === currentOwnerId;
 
           if (!isMyConfig) {
@@ -656,7 +656,7 @@
     if (
       !forceCopy &&
       config.isEditable &&
-      config.syncStatus === "local" &&
+      !config.inCloud &&
       !$userAccountService.account
     ) {
       loginToProfileCloud();
@@ -664,15 +664,15 @@
     }
     const makeCopy = forceCopy || !config.isEditable;
     const cm = get(config_manager);
-    pendingNewConfigScroll = makeCopy || config.syncStatus === "cloud";
+    pendingNewConfigScroll = makeCopy || !config.onComputer;
     const action = makeCopy
       ? "Created a copy of"
-      : config.syncStatus === "cloud"
+      : !config.onComputer
         ? "Downloaded"
         : "Uploaded";
     try {
       if (makeCopy) await cm?.copyConfig(config);
-      else if (config.syncStatus === "cloud") await cm?.downloadConfig(config);
+      else if (!config.onComputer) await cm?.downloadConfig(config);
       else await cm?.uploadConfig(config);
       sendLog("success", `${action} '${config.name}'`);
     } catch (e) {
@@ -837,7 +837,7 @@
               {@const config = configs.find(
                 (e) => e.id === $selected_config?.id,
               )}
-              {#if config?.syncStatus != "local"}
+              {#if config?.inCloud}
                 {#key config?.public}
                   <span class="testid" data-testid="action-link">
                     <IconButton
@@ -879,7 +879,7 @@
                     stopPropagation
                     disabled={!config ||
                       !config.isEditable ||
-                      config.syncStatus !== "cloud"}
+                      config.onComputer}
                     onClick={() => handleSyncConfig(config)}
                   />
                 </span>
@@ -891,7 +891,7 @@
                     stopPropagation
                     disabled={!config ||
                       !config.isEditable ||
-                      config.syncStatus !== "local"}
+                      config.inCloud}
                     onClick={() => handleSyncConfig(config)}
                   />
                 </span>

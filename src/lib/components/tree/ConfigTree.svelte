@@ -575,7 +575,7 @@
       get(child).children.some(
         (e) =>
           get(e).type === TreeItemType.ITEM &&
-          (get(e).data as Tree.ItemData).item.syncStatus !== "local",
+          (get(e).data as Tree.ItemData).item.inCloud,
       );
     return {
       items: [

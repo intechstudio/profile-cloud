@@ -53,7 +53,10 @@ export type CloudConfig = Omit<BaseConfig, "owner"> & {
 // An item of the list: a local file, a cloud config, or both under one id.
 export type Config = BaseConfig & {
   isEditable: boolean;
-  syncStatus: "synced" | "cloud" | "local";
+  // Where the config is: a file on this computer, a cloud copy, or both.
+  // A file's cloud copy counts only when it is the signed-in user's own.
+  onComputer: boolean;
+  inCloud: boolean;
   public?: boolean;
   ownerName?: string | null;
   featured?: "recommended" | "workflow" | null;

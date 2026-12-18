@@ -2,7 +2,8 @@
   export interface ProfileCloudCardData {
     type: string;
     name: string;
-    syncStatus: "synced" | "local" | "cloud";
+    onComputer: boolean;
+    inCloud: boolean;
     modifiedAt: Date;
   }
 </script>
@@ -34,8 +35,8 @@
 
   let data: ProfileCloudCardData;
   $: data = ($item.data as AbstractItemData<WithProfileCloudData>).item;
-  $: inCloud = data.syncStatus === "cloud" || data.syncStatus === "synced";
-  $: onComputer = data.syncStatus === "local" || data.syncStatus === "synced";
+  $: inCloud = data.inCloud;
+  $: onComputer = data.onComputer;
 
   function handleDragStart(e: DragEvent) {
     dispatch("drag-start");
