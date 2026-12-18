@@ -567,7 +567,8 @@ export function createConfigManager(observer: {
   // written next to it, as Import does, and the copy is uploaded.
   async function uploadConfig(config: Config) {
     const local = merged.get(config.id)?.local;
-    if (!local) throw new Error("Only a file on this computer can be uploaded.");
+    if (!local)
+      throw new Error("Only a file on this computer can be uploaded.");
     try {
       await upload(config.id, local);
       return {};

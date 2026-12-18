@@ -121,6 +121,9 @@ test("a file with an uppercase id matches its cloud copy", () => {
 test("two files with one id: neither is backed up until only one holds it", () => {
   const original = { id: fileId, modifiedAt: 2000 };
   const duplicate = { id: fileId.toUpperCase(), modifiedAt: 3000 };
-  assert.deepEqual(filesToUpload([original, duplicate], [myCopy(1000)], me), []);
+  assert.deepEqual(
+    filesToUpload([original, duplicate], [myCopy(1000)], me),
+    [],
+  );
   assert.deepEqual(filesToUpload([original], [myCopy(1000)], me), [original]);
 });

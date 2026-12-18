@@ -20,10 +20,7 @@
   import { userAccountService } from "../lib/stores";
   import { api } from "../lib/api";
   import { SvgIcon, IconButton, tooltip } from "@intechstudio/grid-uikit";
-  import {
-    type Config,
-    BaseConfigSchema,
-  } from "../lib/schemas";
+  import { type Config, BaseConfigSchema } from "../lib/schemas";
   import { Toggle } from "@intechstudio/grid-uikit";
   import {
     parentIframeCommunication,
@@ -117,8 +114,7 @@
           // Unhide groups that may be hiding the linked config
           const currentOwnerId = cm?.getCurrentOwnerId();
           const isMyConfig =
-            matchedConfig.onComputer ||
-            matchedConfig.owner === currentOwnerId;
+            matchedConfig.onComputer || matchedConfig.owner === currentOwnerId;
 
           if (!isMyConfig) {
             const isOfficialConfig = !!matchedConfig.featured;
@@ -811,8 +807,8 @@
       >
       {#if $fileAccess === false}
         <p class="cloud-only" data-testid="cloud-only">
-          Cloud only: this editor has no folder of configs. Configs are saved
-          to Profile Cloud while you are signed in.
+          Cloud only: this editor has no folder of configs. Configs are saved to
+          Profile Cloud while you are signed in.
         </p>
       {/if}
     </BlockColumn>
