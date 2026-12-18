@@ -30,14 +30,58 @@ export const init: ServerInit = async () => {
   await migrateDatabase(db);
 };
 
+// The element runs inside the editor's page, so every call is cross-origin.
+// Any origin may call: the API reads only the bearer header and sets no
+// cookies.
+const CORS = { "Access-Control-Allow-Origin": "*" };
+const PREFLIGHT = {
+  ...CORS,
+  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Max-Age": "86400",
+};
+
+function withCors(response: Response) {
+  try {
+    for (const [name, value] of Object.entries(CORS)) {
+      response.headers.set(name, value);
+    }
+    return response;
+  } catch {
+    // Headers of some responses cannot be changed: copy those.
+    const copy = new Response(response.body, response);
+    for (const [name, value] of Object.entries(CORS)) {
+      copy.headers.set(name, value);
+    }
+    return copy;
+  }
+}
+
+// Every answer carries the CORS headers, the 401 for a bad token included, so
+// the client can see it and wait for a new token.
 export const handle: Handle = async ({ event, resolve }) => {
+  if (event.request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: PREFLIGHT });
+  }
   event.locals.db = db;
   const token = bearerToken(event.request.headers.get("authorization"));
   if (token) {
-    const userId = await verifyToken(token, keys, issuer);
-    if (!userId) return json({ error: "invalid token" }, { status: 401 });
-    await ensureUser(db, userId);
+    let userId: string | undefined;
+    try {
+      userId = await verifyToken(token, keys, issuer);
+      if (userId) await ensureUser(db, userId);
+    } catch (e) {
+      // The realm's keys or the database could not be reached: not the
+      // token's fault, so not a 401.
+      console.error(e);
+      return withCors(
+        json({ error: "sign-in could not be checked" }, { status: 503 }),
+      );
+    }
+    if (!userId) {
+      return withCors(json({ error: "invalid token" }, { status: 401 }));
+    }
     event.locals.userId = userId;
   }
-  return resolve(event);
+  return withCors(await resolve(event));
 };

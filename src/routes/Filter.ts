@@ -1,5 +1,5 @@
 import { type Writable, writable } from "svelte/store";
-import { type Config } from "../lib/schemas";
+import type { Config } from "../lib/schemas";
 import { grid } from "@intechstudio/grid-protocol";
 
 export function stringToTerms(
