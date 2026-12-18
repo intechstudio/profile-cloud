@@ -17,6 +17,9 @@ RUN npx svelte-kit sync && npm run build:webcomponent && npm run build && npm pr
 FROM node:24.22.3-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# Image uploads go up to 10 MB; the server's default refuses bodies over
+# 512 KB.
+ENV BODY_SIZE_LIMIT=10M
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/build build
