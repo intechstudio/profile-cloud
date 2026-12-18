@@ -217,9 +217,16 @@ test("a wrong type, a file over 10 MB and an upload without sign-in are refused,
   const text = await upload(new TextEncoder().encode("not an image"));
   assert.equal(text.status, 415);
 
+  const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const broken = await upload(
+    new Uint8Array([...pngSignature, ...new TextEncoder().encode("garbage")]),
+  );
+  assert.equal(broken.status, 415);
+  assert.match((await broken.json()).error, /cannot be read/);
+
   // A PNG signature followed by zeros, one byte over 10 MB.
   const huge = new Uint8Array(10 * 1024 * 1024 + 1);
-  huge.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  huge.set(pngSignature);
   const tooLarge = await upload(huge);
   assert.equal(tooLarge.status, 413);
   assert.match((await tooLarge.json()).error, /10 MB/);

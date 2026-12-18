@@ -7,7 +7,6 @@ import { images } from "./schema.ts";
 // Every upload is reworked into a WebP, and only that is stored.
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const ACCEPTED_FORMATS = new Set(["png", "jpeg", "webp", "gif"]);
 // Against decompression bombs. Counts every frame of an animation: 50
 // million pixels is a Retina screen four times over, or 200 frames of
 // 500 × 500.
@@ -30,6 +29,21 @@ export type Refusal = {
   message: string;
 };
 
+// The first bytes of a PNG, JPEG, GIF or WebP file. Anything else is
+// refused before sharp opens it, so no other decoder ever runs on an upload.
+function isAcceptedFormat(input: Uint8Array) {
+  const startsWith = (bytes: number[], offset = 0) =>
+    bytes.every((byte, i) => input[offset + i] === byte);
+  const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
+  return (
+    startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) ||
+    startsWith([0xff, 0xd8, 0xff]) ||
+    startsWith(ascii("GIF87a")) ||
+    startsWith(ascii("GIF89a")) ||
+    (startsWith(ascii("RIFF")) && startsWith(ascii("WEBP"), 8))
+  );
+}
+
 // Bytes in, a WebP out, or a refusal. Metadata is dropped: sharp keeps none
 // unless asked. `animated: false` keeps only the first frame of an
 // animation, for an animation that is too large otherwise.
@@ -37,13 +51,7 @@ export async function reworkImage(
   input: Uint8Array,
   { animated = true } = {},
 ): Promise<Reworked | Refusal> {
-  let format: string | undefined;
-  try {
-    ({ format } = await sharp(input).metadata());
-  } catch {
-    return { refused: "not an image", message: "This is not an image." };
-  }
-  if (!format || !ACCEPTED_FORMATS.has(format)) {
+  if (!isAcceptedFormat(input)) {
     return {
       refused: "wrong type",
       message: "Only PNG, JPEG, WebP and GIF images can be uploaded.",
