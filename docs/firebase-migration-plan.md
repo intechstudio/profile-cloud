@@ -622,9 +622,13 @@ signed out, which go up after the next sign-in.
   and on Refresh.
 - Uploads go one at a time, and each stores the file's time with the cloud
   copy.
-- A failed upload interrupts nothing and is tried again at the next check.
-  It shows as one of the editor's log messages. A `409` (the id is someone
-  else's) is a failed upload and nothing more.
+- A failed upload interrupts nothing. Backup has no timer or retry of its
+  own: the next check (start, sign-in, a folder change, Refresh) applies the
+  rule again. Decided on 2026-12-18: the failure shows as one of the
+  editor's log messages, once for a file, and not again for that file until
+  an upload of it succeeds or the user changes. Being offline gives one line
+  per file, not one per check. A `409` (the id is someone else's) is a
+  failed upload and nothing more.
 - Backup only uploads. It never changes or deletes a local file, and it
   never deletes in the cloud.
 - A soft-deleted cloud copy does not count as a cloud copy. A file left on
@@ -634,11 +638,11 @@ signed out, which go up after the next sign-in.
 
 | Action | The file | The cloud copy |
 |---|---|---|
-| Create, signed in | Written | Created |
+| Create, signed in | Written | Uploaded once, right after the editor lists the file. If that fails, one log message ("Upload of 'x' failed, possibly offline.") and the file stays local until Upload |
 | Create, signed out | Written | None until Upload |
 | Edit, rename, overwrite from a module | Written | Follows by the rule above |
 | Edit one's own config that is only in the cloud | None | Changed directly, as today |
-| Upload | Unchanged | Created or replaced; waits for the server and reports the result |
+| Upload | Unchanged | Created or replaced; waits for the server and reports the result once, a failure while offline too, with no retry |
 | Upload of a file whose id is someone else's | Unchanged; a copy with a new id is written next to it | The copy is created as the user's own |
 | Import someone else's config | A new file with a new id | None, even while signed in, until Upload |
 | Get the cloud version of one's own config | Written with the same id and the cloud copy's time; asks first if a file is already there | Unchanged |
@@ -1121,6 +1125,9 @@ Settled on 2026-12-18, after tracing editor updates against the code
   gives it a new id (section 4.9).
 - The cloud indicator counts only the user's own cloud copy; import no
   longer makes a cloud copy (section 4.9).
+- A failed upload is logged once and not retried by a timer. A config
+  created while signed in whose first upload fails stays local until
+  Upload (section 4.9).
 - An end-to-end suite in this repo replaces most hand checks (task 7).
 
 Nothing is open.

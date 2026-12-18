@@ -52,6 +52,12 @@ configs back on another computer.
 - **Files that get into the folder another way stay on the computer** until
   you press Upload. That covers files copied from a pendrive and files
   created while signed out.
+- **Offline, nothing gets in the way.** A config created while signed in
+  but offline is saved to the computer; the editor's log says once that the
+  upload failed, possibly offline, and the config stays on the computer
+  until you press Upload. Backup of a config already in the cloud tries
+  again at the next start, sign-in or Refresh, and says so once, not at
+  every try. Upload pressed while offline reports the failure once.
 - **Backup only uploads.** It never changes or deletes a file on a
   computer, and it never deletes anything in the cloud.
 - **Deleting a file outside the editor does not delete the cloud copy.** The
