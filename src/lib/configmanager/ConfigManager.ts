@@ -2,7 +2,13 @@ import { v4 as uuidv4 } from "uuid";
 import { derived, writable, type Readable, type Writable } from "svelte/store";
 import { api, ApiError } from "../api";
 import { configId, localConfigId } from "../configId";
-import type { BaseConfig, CloudConfig, Config, LocalConfig } from "../schemas";
+import {
+  LocalConfigSchema,
+  type BaseConfig,
+  type CloudConfig,
+  type Config,
+  type LocalConfig,
+} from "../schemas";
 import { parentIframeCommunication } from "../utils";
 
 // The ids of the cloud configs the server found for a search, and the text
@@ -33,10 +39,65 @@ export interface ConfigManager {
   showConfigInFolder(config: Config): Promise<void>;
 }
 
-// The local files as the editor last sent them, shared by every manager.
+// The local files as the editor last sent them, shared by every manager,
+// and the ids that more than one file holds.
 let latestLocalConfigs: LocalConfig[] = [];
+let duplicateIds = new Set<string>();
 const localConfigsChangeListeners: Set<() => void> = new Set();
-export function updateLocalConfigs(configs: LocalConfig[]) {
+
+// The problems already reported, so a list sent again for another file's
+// change does not repeat them. A problem that goes away and comes back is
+// reported again.
+let reportedProblems = new Set<string>();
+
+function report(problems: string[]) {
+  for (const problem of problems) {
+    if (!reportedProblems.has(problem)) sendLog("fail", problem);
+  }
+  reportedProblems = new Set(problems);
+}
+
+function whyUnusable(entry: unknown, issue: string) {
+  const id = (entry as { id?: unknown })?.id;
+  return typeof id === "string" && id !== "" ? issue : "it has no id";
+}
+
+// Takes the list the editor sends. A file the element cannot use is skipped
+// and named in the log, and the others load. Two files with one id are named
+// in the log; the first is shown, and backup skips the id while both hold it.
+export function updateLocalConfigs(entries: unknown[]) {
+  const problems: string[] = [];
+  const configs: LocalConfig[] = [];
+  for (const entry of entries) {
+    const parsed = LocalConfigSchema.safeParse(entry);
+    if (parsed.success) {
+      configs.push(parsed.data);
+      continue;
+    }
+    const fileName = (entry as { fileName?: unknown })?.fileName;
+    const issue = parsed.error.issues[0];
+    problems.push(
+      `Skipped the config file '${String(fileName ?? "without a name")}': ${whyUnusable(
+        entry,
+        `${issue.path.join(".") || "the file"} ${issue.message.toLowerCase()}`,
+      )}.`,
+    );
+  }
+  const holders = new Map<string, LocalConfig[]>();
+  for (const config of configs) {
+    const id = localConfigId(config);
+    holders.set(id, [...(holders.get(id) ?? []), config]);
+  }
+  duplicateIds = new Set();
+  for (const [id, files] of holders) {
+    if (files.length < 2) continue;
+    duplicateIds.add(id);
+    const names = files.map((f) => `'${f.fileName}'`).join(" and ");
+    problems.push(
+      `The config files ${names} have the same id. Only '${files[0].fileName}' is shown, and neither is backed up. Saving the one shown gives it an id of its own.`,
+    );
+  }
+  report(problems);
   latestLocalConfigs = configs;
   localConfigsChangeListeners.forEach((e) => e());
 }
@@ -162,13 +223,8 @@ export function createConfigManager(observer: {
     merged = new Map();
     for (const local of latestLocalConfigs) {
       const id = localConfigId(local);
-      const other = merged.get(id)?.local;
-      if (other) {
-        console.warn(
-          `Two config files have the id ${id}: '${other.fileName}' and '${local.fileName}'. Only the first is shown.`,
-        );
-        continue;
-      }
+      // The log names both files of a shared id; the first is shown.
+      if (merged.has(id)) continue;
       merged.set(id, { local });
     }
     for (const copy of cloud.values()) {

@@ -22,7 +22,6 @@
   import { SvgIcon, IconButton, tooltip } from "@intechstudio/grid-uikit";
   import {
     type Config,
-    LocalConfigSchema,
     BaseConfigSchema,
   } from "../lib/schemas";
   import { Toggle } from "@intechstudio/grid-uikit";
@@ -90,10 +89,7 @@
         break;
       }
       case "localConfigs": {
-        const localConfigs = (event.data.configs as any[]).map((config) =>
-          LocalConfigSchema.parse(config),
-        );
-        updateLocalConfigs(localConfigs);
+        updateLocalConfigs(event.data.configs as unknown[]);
         selectLatestConfig();
         break;
       }
