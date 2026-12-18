@@ -122,6 +122,30 @@ Locally, `--from` reads the same data from JSON files instead of Firebase:
 node scripts/migrate-from-firebase.ts --from tests/fixtures/firebase --uid-map tests/fixtures/firebase/uid-map.json
 ```
 
+#### A snapshot of Firebase
+
+Agents never call Firebase. The owner reads it once, by hand, with their own
+`gcloud` login, and saves what it holds with `--save`: the accounts, the
+users, usernames and configs collections, and every object under
+`config_images/`, in the format `--from` reads, plus `snapshot.json` with the
+project, the bucket, the time of the read and the counts. It writes nothing
+else, needs no uid map, and refuses a folder that is not empty.
+
+```sh
+gcloud auth login
+node scripts/migrate-from-firebase.ts --project profile-cloud --bucket profile-cloud.appspot.com --save ~/Documents/Code/auth/exports/profile-cloud-snapshot
+```
+
+The snapshot holds personal data: Firebase uids with their sign-in
+identities, every user document, usernames and configs. Keep it outside any
+repository, next to the uid map in `~/Documents/Code/auth/exports/`, and
+delete it after the cutover. Every dry run and rehearsal then reads it
+instead of Firebase:
+
+```sh
+node scripts/migrate-from-firebase.ts --from ~/Documents/Code/auth/exports/profile-cloud-snapshot --uid-map ~/Documents/Code/auth/exports/uid-map.json --report ~/Documents/Code/auth/exports/migration-dry-run.json
+```
+
 ### Tests
 
 ```sh

@@ -1,10 +1,11 @@
 // Copies Profile Cloud from Firebase into Postgres. Dry run unless --commit
 // is passed. Reads Firebase with the operator's gcloud login, or with
 // --from a folder of the same data as JSON files; never writes to Firebase.
-// Prints counts and ids only; --report writes the full lists.
+// Prints counts and ids only; --report writes the full lists. --save writes
+// what it read into a folder that --from reads, and stops there.
 // Usage: see README, "Migration from Firebase".
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { connect, migrateDatabase } from "../src/lib/server/db.ts";
 import { featuredUids, planMigration, type UidMap } from "./migration-plan.ts";
@@ -12,6 +13,7 @@ import {
   readFirebase,
   readFromDir,
   reworkReferenced,
+  saveToDir,
 } from "./migration-read.ts";
 import { isEmpty, NotEmpty, verify, writePlan } from "./migration-write.ts";
 
@@ -34,16 +36,37 @@ const { values: args } = parseArgs({
     reset: { type: "boolean", default: false },
     "fetch-images": { type: "boolean", default: false },
     report: { type: "string" },
+    save: { type: "string" },
   },
 });
 
 if (!args.from && !args.project) fail("--project or --from is required");
 if (args.from && args.project) fail("--project and --from exclude each other");
-if (!args["uid-map"]) fail("--uid-map is required");
+if (args.save && (args.commit || args.report)) {
+  fail("--save excludes --commit and --report");
+}
+if (args.save && existsSync(args.save) && readdirSync(args.save).length) {
+  fail(`${args.save} is not empty`);
+}
+if (!args.save && !args["uid-map"]) fail("--uid-map is required");
 if (args.commit && !args.database) fail("--commit needs --database");
 const imageBase = args["image-base"].replace(/\/$/, "");
+const bucket = args.bucket ?? `${args.project}.appspot.com`;
 
 console.log(`Source: ${args.from ?? `Firebase project ${args.project}`}`);
+if (args.save) {
+  console.log(`Mode: save into ${args.save}, no plan and no database`);
+  const readAt = new Date().toISOString();
+  const counts = await saveToDir(await read(), args.save, {
+    ...(args.from ? { from: args.from } : { project: args.project!, bucket }),
+    readAt,
+  });
+  console.log(`Saved to ${args.save}:`);
+  for (const [name, n] of Object.entries(counts)) {
+    console.log(`  ${name}: ${n}`);
+  }
+  process.exit(0);
+}
 console.log(
   `Mode: ${args.commit ? `commit into ${target(args.database!)}${args.reset ? ", emptied first" : ""}` : "dry run, nothing is written"}`,
 );
@@ -58,22 +81,14 @@ if (db) {
   }
 }
 
-const uidMap = readMap(args["uid-map"]);
+const uidMap = readMap(args["uid-map"]!);
 // The owners of the recommended and workflow configs, by Firebase uid. The
 // client used to hold them in Configuration.json; now only the migration
 // needs them, to set the featured column.
 const featured = featuredUids(
   JSON.parse(readFileSync("scripts/featured-uids.json", "utf8")),
 );
-const source = args.from
-  ? await readFromDir(args.from)
-  : await readFirebase({
-      project: args.project!,
-      bucket: args.bucket ?? `${args.project}.appspot.com`,
-      accessToken: execFileSync("gcloud", ["auth", "print-access-token"], {
-        encoding: "utf8",
-      }).trim(),
-    });
+const source = await read();
 
 const reworked = await reworkReferenced(source);
 const plan = planMigration(source.data, uidMap, featured, reworked, {
@@ -135,6 +150,18 @@ if (args.report) {
 
 const failed = plan.blocking.length > 0 || checks.some((c) => !c.ok);
 process.exit(failed ? 1 : 0);
+
+function read() {
+  return args.from
+    ? readFromDir(args.from)
+    : readFirebase({
+        project: args.project!,
+        bucket,
+        accessToken: execFileSync("gcloud", ["auth", "print-access-token"], {
+          encoding: "utf8",
+        }).trim(),
+      });
+}
 
 function printPlan() {
   const { accounts, usernames, configsReport: c, imagesReport: i } = plan;

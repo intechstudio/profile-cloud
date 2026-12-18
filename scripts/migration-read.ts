@@ -1,7 +1,7 @@
 // Reads what the migration needs into plain data: from Firebase with the
-// operator's gcloud login, or from a folder of JSON files made up for
-// tests. Never writes to Firebase.
-import { readdir, readFile, stat } from "node:fs/promises";
+// operator's gcloud login, or from a folder of JSON files, made up for tests
+// or saved from Firebase once with saveToDir. Never writes to Firebase.
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { isAcceptedFormat, reworkImage } from "../src/lib/server/images.ts";
@@ -45,6 +45,55 @@ export async function readFromDir(dir: string): Promise<Source> {
     },
     readObject: (name) => readFile(join(imageDir, name)),
   };
+}
+
+// Writes a source into an empty or new folder in the format readFromDir
+// reads, every object under config_images/ included, then snapshot.json
+// with the origin (where and when it was read) and the counts. The files hold personal
+// data, so only the operator can read them.
+export async function saveToDir(
+  source: Source,
+  dir: string,
+  origin: Record<string, string>,
+) {
+  if ((await readdir(dir).catch(() => [])).length > 0) {
+    throw new Error(`${dir} is not empty`);
+  }
+  const { data } = source;
+  for (const { name } of data.objects) {
+    if (!name || name.includes("/") || name === "." || name === "..") {
+      throw new Error(`cannot save the Storage object ${IMAGE_PREFIX}${name}`);
+    }
+  }
+  const imageDir = join(dir, IMAGE_PREFIX);
+  await mkdir(imageDir, { recursive: true, mode: 0o700 });
+  const write = (path: string, content: string | Uint8Array) =>
+    writeFile(path, content, { mode: 0o600, flag: "wx" });
+  const json = (name: string, value: unknown) =>
+    write(join(dir, name), JSON.stringify(value, null, 2) + "\n");
+  await json("accounts.json", data.accounts);
+  await json("users.json", data.users);
+  await json("usernames.json", data.usernames);
+  await json("configs.json", data.configs);
+
+  const queue = data.objects.map((o) => o.name);
+  const worker = async () => {
+    for (let name = queue.shift(); name; name = queue.shift()) {
+      await write(join(imageDir, name), await source.readObject(name));
+    }
+  };
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+
+  const counts = {
+    accounts: data.accounts.length,
+    users: Object.keys(data.users).length,
+    usernames: Object.keys(data.usernames).length,
+    configs: Object.keys(data.configs).length,
+    objects: data.objects.length,
+    objectBytes: data.objects.reduce((n, o) => n + o.size, 0),
+  };
+  await json("snapshot.json", { ...origin, counts });
+  return counts;
 }
 
 // Auth accounts, the users, usernames and configs collections, and the

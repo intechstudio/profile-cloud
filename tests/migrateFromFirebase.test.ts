@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { connect } from "../src/lib/server/db.ts";
 import { featuredUids, planMigration } from "../scripts/migration-plan.ts";
@@ -12,7 +15,8 @@ import { verify } from "../scripts/migration-write.ts";
 // The whole migration script on made-up Firebase data
 // (tests/fixtures/firebase), into a Postgres of its own: as the operator
 // would run it at the cutover, a dry run first, then again on a database
-// that is not empty.
+// that is not empty. The snapshot the owner saves from Firebase once is
+// saved here from the same made-up data.
 
 const server = "postgres://profile_cloud:profile_cloud@localhost:5435";
 const database = "profile_cloud_test_migration";
@@ -38,9 +42,8 @@ after(async () => {
   await admin(`drop database if exists ${database}`);
 });
 
-async function migrate(...extra: string[]) {
-  const args = [
-    "scripts/migrate-from-firebase.ts",
+function migrate(...extra: string[]) {
+  return run(
     "--from",
     "tests/fixtures/firebase",
     "--uid-map",
@@ -48,9 +51,15 @@ async function migrate(...extra: string[]) {
     "--database",
     `${server}/${database}`,
     ...extra,
-  ];
+  );
+}
+
+async function run(...args: string[]) {
   try {
-    const { stdout } = await promisify(execFile)(process.execPath, args);
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "scripts/migrate-from-firebase.ts",
+      ...args,
+    ]);
     return { code: 0, output: stdout };
   } catch (e) {
     const { code, stdout, stderr } = e as {
@@ -121,4 +130,52 @@ test("a dry run writes nothing; a committed run copies everything into an empty 
   const reset = await migrate("--commit", "--reset");
   assert.equal(reset.code, 0, reset.output);
   assert.match(reset.output, /Verify: passed/);
+});
+
+test("a snapshot saved with --save reads back with --from into the same plan, and --save refuses a folder that is not empty", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "migration-snapshot-"));
+  const snapshot = join(dir, "snapshot");
+  const save = await run(
+    "--from",
+    "tests/fixtures/firebase",
+    "--save",
+    snapshot,
+  );
+  assert.equal(save.code, 0, save.output);
+  assert.match(save.output, /Saved to .*\n  accounts: 11\n/);
+  const saved = JSON.parse(
+    await readFile(join(snapshot, "snapshot.json"), "utf8"),
+  );
+  assert.equal(saved.from, "tests/fixtures/firebase");
+  assert.equal(saved.counts.configs, 11);
+
+  const again = await run(
+    "--from",
+    "tests/fixtures/firebase",
+    "--save",
+    snapshot,
+  );
+  assert.equal(again.code, 2, again.output);
+  assert.match(again.output, /is not empty/);
+
+  // Every list of the plan, from the --report of a dry run.
+  const plan = async (from: string, name: string) => {
+    const report = join(dir, `${name}.json`);
+    const dry = await run(
+      "--from",
+      from,
+      "--uid-map",
+      "tests/fixtures/firebase/uid-map.json",
+      "--report",
+      report,
+    );
+    assert.equal(dry.code, 0, dry.output);
+    const lists = JSON.parse(await readFile(report, "utf8"));
+    delete lists.source;
+    return lists;
+  };
+  assert.deepEqual(
+    await plan(snapshot, "from-snapshot"),
+    await plan("tests/fixtures/firebase", "from-fixtures"),
+  );
 });
