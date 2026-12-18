@@ -124,11 +124,12 @@ export function createApiClient(options: Options) {
     tokenWaiters.forEach((wake) => wake());
   }
 
-  // Resolves with a new token for this identity's user, or undefined when
-  // the user changed or no token came in time.
-  function nextToken(waiting: Identity) {
+  // Resolves with a token for this identity's user other than the one that
+  // was sent, or undefined when the user changed or no token came in time.
+  // A token that came while the refused call was on its way counts: it is
+  // used at once.
+  function nextToken(waiting: Identity, sentToken: string | undefined) {
     return new Promise<string | undefined>((resolve) => {
-      const oldToken = waiting.token;
       const finish = (token: string | undefined) => {
         clearTimeout(timer);
         tokenWaiters.delete(wake);
@@ -136,10 +137,11 @@ export function createApiClient(options: Options) {
       };
       const wake = () => {
         if (identity !== waiting) finish(undefined);
-        else if (identity.token !== oldToken) finish(identity.token);
+        else if (identity.token !== sentToken) finish(identity.token);
       };
       const timer = setTimeout(() => finish(undefined), tokenWaitMs);
       tokenWaiters.add(wake);
+      wake();
     });
   }
 
@@ -180,9 +182,10 @@ export function createApiClient(options: Options) {
   ): Promise<T> {
     const caller = identity;
     const { signal } = caller.controller;
-    let response = await send(method, path, body, caller.token, signal);
+    const sentToken = caller.token;
+    let response = await send(method, path, body, sentToken, signal);
     if (response.status === 401 && caller.userId) {
-      const token = await nextToken(caller);
+      const token = await nextToken(caller, sentToken);
       // Another user signed in meanwhile: this call is to be forgotten.
       if (signal.aborted) throw new ApiError(0, "cancelled", true);
       if (!token) {
