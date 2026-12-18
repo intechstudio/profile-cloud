@@ -415,17 +415,32 @@ export function createConfigManager(observer: {
     return result as BaseConfig;
   }
 
-  // Configs created in the editor while signed in. Each gets its cloud copy
-  // once its file is listed, with the file's time; a failed upload is tried
-  // again at the next check. Forgotten on a change of user.
-  const pendingCreates = new Set<string>();
+  // The files whose backup failed and was logged: a failure is logged once
+  // per file, until an upload of it succeeds or the user changes.
+  const backupFailed = new Set<string>();
   let backupRunning = false;
   let backupAgain = false;
+
+  // Writes a file's cloud copy, with the file's time.
+  async function putFile(id: string, local: LocalConfig) {
+    const saved = await api.putConfig(id, {
+      ...fileFields({ ...local, id }),
+      modifiedAt: fileTime(local) ?? local.modifiedAt,
+    });
+    // A list asked for before this upload is stale: drop it, or a backup
+    // check it starts would upload the file again.
+    listSeq++;
+    details.set(id, saved);
+    backupFailed.delete(id);
+    return saved;
+  }
 
   // Backup: while signed in, a file with a cloud copy of the user's own is
   // uploaded when it is newer than the copy. It only uploads: it never
   // changes a file and never deletes in the cloud. One run at a time; a
-  // check asked for during a run starts another one after it.
+  // check asked for during a run starts another one after it. A failed
+  // upload waits for the next check: start, sign-in, a change in the folder
+  // or Refresh.
   function checkBackup() {
     if (backupRunning) {
       backupAgain = true;
@@ -455,30 +470,18 @@ export function createConfigManager(observer: {
       modifiedAt: local.fileModifiedAt ?? NaN,
       local,
     }));
-    const newer = filesToUpload(files, copies, me);
-    const created = files.filter(
-      (f) =>
-        pendingCreates.has(localConfigId(f)) &&
-        !duplicateIds.has(localConfigId(f)),
-    );
     let uploaded = false;
-    for (const { local } of [...created, ...newer]) {
+    for (const { local } of filesToUpload(files, copies, me)) {
       if (api.userId() !== me) return;
       const id = localConfigId(local);
       try {
-        const saved = await api.putConfig(id, {
-          ...fileFields({ ...local, id }),
-          modifiedAt: fileTime(local) ?? local.modifiedAt,
-        });
-        pendingCreates.delete(id);
-        // A list asked for before this upload is stale: drop it, or a check
-        // it starts would upload the file again.
-        listSeq++;
-        details.set(id, saved);
+        const saved = await putFile(id, local);
         cloud.set(id, saved);
         uploaded = true;
       } catch (e) {
         if (e instanceof ApiError && e.cancelled) return;
+        if (backupFailed.has(id)) continue;
+        backupFailed.add(id);
         sendLog("fail", `Backup of '${local.name}' failed. ${errorText(e)}`);
       }
     }
@@ -518,19 +521,18 @@ export function createConfigManager(observer: {
       // its own: it gets a new id, and the other keeps the id and its cloud
       // copy. While signed in, the new config gets a cloud copy as a newly
       // created one does.
-      if (duplicateIds.has(id)) {
+      const split = duplicateIds.has(id);
+      if (split) {
         full = { ...full, id: uuidv4(), createdAt: full.modifiedAt };
-        if (me) pendingCreates.add(full.id);
       }
       // Backup follows the file by its time.
       await writeFile({ ...full, fileName: entry.local.fileName });
+      if (split && me) uploadCreated(full);
       return;
     }
     if (createMissingConfigs) {
-      // Created in the editor while signed in: it gets a cloud copy once
-      // the editor lists the file.
-      if (me) pendingCreates.add(id);
       await writeFile(full);
+      if (me) uploadCreated(full);
       return;
     }
     // One's own config that is only in the cloud is changed there directly.
@@ -556,12 +558,29 @@ export function createConfigManager(observer: {
         if (file) done(file);
       };
       const timer = setTimeout(
-        () => done(undefined, new Error("The editor did not list the copy.")),
+        () => done(undefined, new Error("The editor did not list the file.")),
         LIST_WAIT_MS,
       );
       localConfigsChangeListeners.add(listener);
       listener();
     });
+  }
+
+  // A config created while signed in is uploaded once, right after the
+  // editor lists its file, with the file's time. If that fails, it is
+  // logged once and the file stays local until the user presses Upload.
+  function uploadCreated(config: BaseConfig) {
+    const me = api.userId();
+    listedFile(config.id)
+      .then(async (local) => {
+        if (api.userId() !== me) return;
+        await putFile(config.id, local);
+        reload();
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.cancelled) return;
+        sendLog("fail", `Upload of '${config.name}' failed, possibly offline.`);
+      });
   }
 
   // Upload, on purpose: writes the cloud only, waits for the server and
@@ -585,13 +604,7 @@ export function createConfigManager(observer: {
   }
 
   async function upload(id: string, local: LocalConfig) {
-    const saved = await api.putConfig(id, {
-      ...fileFields({ ...local, id }),
-      modifiedAt: fileTime(local) ?? local.modifiedAt,
-    });
-    // A list asked for before this upload is stale: drop it.
-    listSeq++;
-    details.set(id, saved);
+    await putFile(id, local);
     await loadList();
   }
 
@@ -694,7 +707,7 @@ export function createConfigManager(observer: {
   const stopUserChange = api.onUserChange(() => {
     cloud = new Map();
     listLoaded = false;
-    pendingCreates.clear();
+    backupFailed.clear();
     details.clear();
     listState.set(undefined);
     latestState.set(undefined);
