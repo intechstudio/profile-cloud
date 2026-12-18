@@ -4,11 +4,15 @@ import { before, test } from "node:test";
 import { configId } from "../src/lib/configId.ts";
 import {
   featuredUids,
-  imageObjects,
   planMigration,
+  type FeaturedUid,
   type Plan,
 } from "../scripts/migration-plan.ts";
-import { readFromDir, reworkObjects } from "../scripts/migration-read.ts";
+import {
+  readFromDir,
+  reworkReferenced,
+  type Source,
+} from "../scripts/migration-read.ts";
 
 // The migration plan on made-up Firebase data (tests/fixtures/firebase):
 // who becomes a user, who is left out, and what their configs and images
@@ -16,25 +20,27 @@ import { readFromDir, reworkObjects } from "../scripts/migration-read.ts";
 
 const dir = "tests/fixtures/firebase";
 const imageBase = "https://profile-cloud.intech.studio/v1/images";
+const featured = featuredUids(
+  JSON.parse(readFileSync("Configuration.json", "utf8")),
+);
+let source: Source;
+let reworked: Awaited<ReturnType<typeof reworkReferenced>>;
 let plan: Plan;
 
-before(async () => {
-  const source = await readFromDir(dir);
-  const names = Object.values(source.data.configs).flatMap((doc) =>
-    imageObjects(String(doc.description ?? "")),
-  );
-  const stored = new Set(source.data.objects.map((o) => o.name));
-  const reworked = await reworkObjects(
-    source,
-    [...new Set(names)].filter((n) => stored.has(n)),
-  );
-  plan = planMigration(
+function planWith(featured: FeaturedUid[]) {
+  return planMigration(
     source.data,
     JSON.parse(readFileSync(`${dir}/uid-map.json`, "utf8")),
-    featuredUids(JSON.parse(readFileSync("Configuration.json", "utf8"))),
+    featured,
     reworked,
     { provider: "oidc.keycloak", legacyProvider: "oidc.is-auth", imageBase },
   );
+}
+
+before(async () => {
+  source = await readFromDir(dir);
+  reworked = await reworkReferenced(source);
+  plan = planWith(featured);
 });
 
 const user = (id: string) => plan.users.find((u) => u.id === id);
@@ -111,7 +117,7 @@ test("configs get the id computed from their Firestore id, the old types are fix
   assert.deepEqual(plan.configsReport.accessNotOwner, ["Mt7rD3hXw5YjKp9BnC2f"]);
 });
 
-test("the five uids of Configuration.json are featured", () => {
+test("the five uids of Configuration.json are featured, and one that does not map stops the run", () => {
   assert.equal(plan.featured.length, 5);
   assert.ok(plan.featured.every((f) => f.user));
   assert.equal(
@@ -120,6 +126,14 @@ test("the five uids of Configuration.json are featured", () => {
   );
   assert.equal(plan.users.filter((u) => u.featured).length, 5);
   assert.deepEqual(plan.blocking, []);
+
+  const unmapped = planWith([
+    ...featured,
+    { uid: "daveUid", featured: "recommended" },
+  ]);
+  assert.deepEqual(unmapped.blocking, [
+    "featured uid daveUid has no Keycloak id",
+  ]);
 });
 
 test("a description with two images, one animated, points at the copies under their own uuid", () => {

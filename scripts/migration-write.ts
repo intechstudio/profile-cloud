@@ -9,7 +9,7 @@ import {
   editorConfigs,
   users,
 } from "../src/lib/server/schema.ts";
-import { payloadChecksum, type Plan } from "./migration-plan.ts";
+import { canonical, configChecksum, type Plan } from "./migration-plan.ts";
 
 const CHUNK = 500;
 
@@ -84,8 +84,9 @@ function* chunks<T>(items: T[]) {
 export type Check = { name: string; ok: boolean; detail: string };
 
 // The database against the plan: counts per table and per owner, with the
-// left-out configs accounted for; one index row per config; the payload
-// checksum; every rewritten image URL answering.
+// left-out configs accounted for; one index row per config, equal to what
+// indexRow() makes of the config; a checksum over every column of the
+// configs; every rewritten image URL answering.
 export async function verify(
   db: Database,
   plan: Plan,
@@ -149,25 +150,27 @@ export async function verify(
     `${owners.size} owners, ${wrongOwners} with another count`,
   );
 
-  const indexRows = await one(
-    sql`select count(*) as n from editor_config_index`,
+  // Every config read back, and its index row as the server would write it
+  // from that config.
+  const rows = await db.select().from(editorConfigs);
+  const indexRows = new Map(
+    (await db.select().from(editorConfigIndex)).map((r) => [r.id, r]),
   );
-  const withoutIndex = await one(sql`
-    select count(*) as n from editor_configs c
-    left join editor_config_index i on i.id = c.id where i.id is null`);
+  const withoutIndex = rows.filter((r) => !indexRows.has(r.id)).length;
+  const stale = rows.filter((r) => {
+    const row = indexRows.get(r.id);
+    return row && canonical(row) !== canonical(indexRow(r));
+  }).length;
   check(
-    "one index row per config",
-    indexRows === configs && withoutIndex === 0,
-    `${indexRows} index rows, ${withoutIndex} configs without one`,
+    "one index row per config, as indexRow() makes it",
+    indexRows.size === configs && withoutIndex === 0 && stale === 0,
+    `${indexRows.size} index rows, ${withoutIndex} configs without one, ${stale} that differ`,
   );
 
-  const payloads = await db
-    .select({ id: editorConfigs.id, payload: editorConfigs.payload })
-    .from(editorConfigs);
-  const checksum = payloadChecksum(payloads);
+  const checksum = configChecksum(rows);
   check(
-    "payload checksum",
-    checksum === plan.expected.payloadChecksum,
+    "config checksum, every column",
+    checksum === plan.expected.configChecksum,
     checksum.slice(0, 16),
   );
 

@@ -47,6 +47,8 @@ export const editorConfigs = pgTable("editor_configs", {
   createdAt: timestamptz("created_at").notNull(),
   // Set by the client: the modified time of the file this copy came from.
   modifiedAt: timestamptz("modified_at").notNull(),
+  // Set by the server on every write; rows copied from Firebase carry their
+  // modified_at instead, so the list keeps its order.
   updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   deletedAt: timestamptz("deleted_at"),
 });

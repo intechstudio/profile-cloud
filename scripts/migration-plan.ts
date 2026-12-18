@@ -114,7 +114,7 @@ export type Plan = {
   // What the verify step checks the database against.
   expected: {
     configsByOwner: Record<string, number>;
-    payloadChecksum: string;
+    configChecksum: string;
     firestoreConfigs: number;
     leftOutConfigs: number;
   };
@@ -164,20 +164,40 @@ export function featuredUids(configuration: {
   ];
 }
 
-// One value for a set of payloads, the same whether computed from Firestore
-// or read back from Postgres: jsonb keeps no key order, so keys are sorted.
-export function payloadChecksum(rows: { id: string; payload: unknown }[]) {
+// One value for a set of written configs, the same whether computed from
+// the plan or read back from Postgres: every column of the row, payload and
+// description included. jsonb keeps no key order, so keys are sorted.
+export function configChecksum(rows: ConfigRow[]) {
   const hash = createHash("sha256");
   for (const row of [...rows].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    hash.update(row.id);
-    hash.update("\n");
-    hash.update(canonical(row.payload));
+    const columns: ConfigRow = {
+      id: row.id,
+      ownerId: row.ownerId,
+      name: row.name,
+      description: row.description,
+      target: row.target,
+      kind: row.kind,
+      version: row.version,
+      payload: row.payload,
+      files: row.files,
+      virtualPath: row.virtualPath,
+      displayName: row.displayName,
+      public: row.public,
+      createdAt: row.createdAt,
+      modifiedAt: row.modifiedAt,
+      updatedAt: row.updatedAt,
+      deletedAt: row.deletedAt,
+    };
+    hash.update(canonical(columns));
     hash.update("\n");
   }
   return hash.digest("hex");
 }
 
-function canonical(value: unknown): string {
+// JSON with sorted keys and dates as ISO strings, for comparing a row as
+// planned with the same row read back.
+export function canonical(value: unknown): string {
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value)
@@ -518,7 +538,7 @@ export function planMigration(
     imagesReport,
     expected: {
       configsByOwner,
-      payloadChecksum: payloadChecksum(configs),
+      configChecksum: configChecksum(configs),
       firestoreConfigs: configsReport.total,
       leftOutConfigs:
         configsReport.leftOut +

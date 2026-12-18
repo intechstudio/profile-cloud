@@ -5,11 +5,12 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { reworkImage } from "../src/lib/server/images.ts";
-import type {
-  Account,
-  FirebaseData,
-  FirestoreDoc,
-  ReworkedImage,
+import {
+  imageObjects,
+  type Account,
+  type FirebaseData,
+  type FirestoreDoc,
+  type ReworkedImage,
 } from "./migration-plan.ts";
 
 export type Source = {
@@ -219,4 +220,19 @@ export async function reworkObjects(source: Source, names: string[]) {
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   return results;
+}
+
+// Every image a description refers to and Storage holds, reworked: in the
+// dry run too, so it can count what stays too large.
+export function reworkReferenced(source: Source) {
+  const stored = new Set(source.data.objects.map((o) => o.name));
+  const referenced = new Set(
+    Object.values(source.data.configs).flatMap((doc) =>
+      typeof doc.description === "string" ? imageObjects(doc.description) : [],
+    ),
+  );
+  return reworkObjects(
+    source,
+    [...referenced].filter((name) => stored.has(name)),
+  );
 }
