@@ -11,7 +11,7 @@ export function notifyEditorAfterBuildPlugin(): PluginOption {
           process.env.WEB_COMPONENT_NAME &&
           process.env.WEB_COMPONENT_NAME != "profile-cloud-dev"
         ) {
-          resolve();
+          return resolve();
         }
         let timeout = setTimeout(() => {
           console.log("No connection to Editor, closing websocket connection");

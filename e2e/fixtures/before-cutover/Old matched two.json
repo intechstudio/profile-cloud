@@ -1,0 +1,31 @@
+{
+    "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "name": "Old matched two",
+    "description": "Made up for the end-to-end suite.",
+    "type": "encoder",
+    "configType": "preset",
+    "configs": {
+        "events": [
+            {
+                "event": 0,
+                "config": "--[[@cb]] --[[Encoder Init]]"
+            },
+            {
+                "event": 2,
+                "config": "--[[@sec]] self:emo(0)self:ev0(50)self:emi(0)self:ema(127)self:ese(100)--[[@c]] --[[matched two]]"
+            }
+        ]
+    },
+    "version": {
+        "major": "1",
+        "minor": "8",
+        "patch": "1"
+    },
+    "localId": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "createdAt": "2025-06-14T08:00:00.000Z",
+    "modifiedAt": "2026-10-05T17:45:01.500Z",
+    "virtualPath": "",
+    "cloudId": "Zb6Kq1Mf8Tc3Ys5Jw0Ge",
+    "owner": "Q7fkd2LmXr9TbWv1Ns4HcYe8Pa3J",
+    "fileName": "Old matched two.json"
+}

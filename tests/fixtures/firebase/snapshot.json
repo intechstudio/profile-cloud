@@ -1,0 +1,11 @@
+{
+  "madeUp": "for the tests, never read from Firebase",
+  "counts": {
+    "accounts": 11,
+    "users": 6,
+    "usernames": 7,
+    "configs": 11,
+    "objects": 5,
+    "objectBytes": 377180
+  }
+}

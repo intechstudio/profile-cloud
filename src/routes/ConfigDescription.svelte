@@ -1,13 +1,8 @@
 <script lang="ts">
   import { createEventDispatcher, onMount, tick } from "svelte";
   import { marked } from "marked";
-  import {
-    deleteObject,
-    getDownloadURL,
-    ref,
-    uploadBytes,
-  } from "firebase/storage";
-  import { firebaseStorage } from "../lib/firebase";
+  import { api } from "../lib/api";
+  import { parentIframeCommunication } from "../lib/utils";
   import { v4 as uuidv4 } from "uuid";
   import { filter_value, highlightMatches } from "./Filter";
 
@@ -34,6 +29,26 @@
     textArea.select();
   }
 
+  // Replaces the first match of pattern in the textarea, keeping the caret
+  // where it was relative to the text around it.
+  function replaceInText(pattern: string, replacement: string) {
+    if (!textArea) return false; // the editor was closed meanwhile
+    const originalText = textArea.value;
+    const index = originalText.indexOf(pattern);
+    if (index === -1) return false;
+    const matchEnd = index + pattern.length;
+    const shift = replacement.length - pattern.length;
+    let newCaretStart = textArea.selectionStart;
+    if (newCaretStart >= matchEnd) newCaretStart += shift;
+    let newCaretEnd = textArea.selectionEnd;
+    if (newCaretEnd >= matchEnd) newCaretEnd += shift;
+    textArea.value =
+      originalText.slice(0, index) + replacement + originalText.slice(matchEnd);
+    textArea.setSelectionRange(newCaretStart, newCaretEnd);
+    textArea.dispatchEvent(new Event("input"));
+    return true;
+  }
+
   function handlePaste(e: ClipboardEvent) {
     const clipboardData = e.clipboardData;
     const items = clipboardData?.items ?? [];
@@ -42,13 +57,7 @@
       if (items[i].type.indexOf("image") !== -1) {
         const blob = items[i].getAsFile();
         if (blob) {
-          let fileName = `${uuidv4()}.${blob.name.split(".").pop()}`;
-          let storageReference = ref(
-            firebaseStorage,
-            `config_images/${fileName}`,
-          );
-
-          const markdownImage = `![Uploading image ${fileName}]()`;
+          const placeholder = `![Uploading image ${uuidv4()}]()`;
           // Insert the Markdown image syntax at the caret position
           const startPos = textArea.selectionStart;
           const endPos = textArea.selectionEnd;
@@ -59,10 +68,10 @@
           );
 
           // Set the new value of the textarea
-          textArea.value = textBefore + markdownImage + textAfter;
+          textArea.value = textBefore + placeholder + textAfter;
 
           // Move the caret position to the end of the inserted text
-          const newCaretPos = startPos + markdownImage.length;
+          const newCaretPos = startPos + placeholder.length;
           textArea.setSelectionRange(newCaretPos, newCaretPos);
 
           // Trigger input event to update binding if using Svelte's two-way binding
@@ -70,39 +79,24 @@
 
           e.preventDefault();
 
-          uploadBytes(storageReference, blob)
-            .then((snapshot) => {
-              getDownloadURL(snapshot.ref).then((url) => {
-                const regex = new RegExp(
-                  `!\\[Uploading image ${fileName}\\]\\(\\)`,
-                );
-                const replacement = `![Image](${url})`;
-                let originalText = textArea.value;
-                let match = regex.exec(originalText);
-                if (!match) {
-                  deleteObject(snapshot.ref);
-                  return;
-                }
-
-                const matchEnd = match.index + match[0].length;
-
-                // Replace the matched pattern with the replacement string
-                const newString = originalText.replace(regex, replacement);
-                let newCaretStart = textArea.selectionStart;
-                if (newCaretStart >= matchEnd) {
-                  newCaretStart += replacement.length - match[0].length;
-                }
-                let newCaretEnd = textArea.selectionEnd;
-                if (newCaretEnd >= matchEnd) {
-                  newCaretEnd += replacement.length - match[0].length;
-                }
-                textArea.value = newString;
-                textArea.setSelectionRange(newCaretStart, newCaretEnd);
-                textArea.dispatchEvent(new Event("input"));
-              });
+          // The server reworks the image and answers with its URL.
+          api
+            .uploadImage(blob)
+            .then((url) => {
+              // The placeholder was edited away meanwhile: the image is not used.
+              if (!replaceInText(placeholder, `![Image](${url})`)) {
+                api.deleteImage(url).catch(() => {});
+              }
             })
             .catch((error) => {
-              console.log(error);
+              replaceInText(placeholder, "");
+              parentIframeCommunication({
+                windowPostMessageName: "sendLogMessage",
+                dataForParent: {
+                  type: "fail",
+                  message: `The image could not be uploaded. ${error?.message ?? error}`,
+                },
+              });
             });
         }
       }

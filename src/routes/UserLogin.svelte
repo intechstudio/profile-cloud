@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { userAccountService } from "../lib/stores";
-  import { doc, getDoc, writeBatch } from "firebase/firestore";
-  import { userCollection, usernameCollection } from "../lib/collections";
-  import { get } from "svelte/store";
-  import { firestore } from "../lib/firebase";
+  import { api } from "../lib/api";
+  import { UsernameSchema } from "../lib/schemas";
+  import { parentIframeCommunication } from "../lib/utils";
   import { submitAnalytics } from "./analytics";
   import {
     Block,
@@ -20,7 +19,6 @@
   } from "@intechstudio/grid-uikit";
 
   import {
-    getUserNameByUid,
     usernameSelectionFeedback,
     loginToProfileCloud,
     logoutFromProfileCloud,
@@ -39,8 +37,17 @@
 
   const userAccountSubscription = userAccountService.subscribe(
     async (userAccount) => {
+      // Nothing of the previous user's name stays in the panel.
+      usernameInput.value = null;
+      nameFieldValue = "";
       if (userAccount.account?.uid) {
-        const username = await getUserNameByUid(userAccount.account.uid);
+        const uid = userAccount.account.uid;
+        const username = await api
+          .me()
+          .then((me) => me.username)
+          .catch(() => undefined);
+        // Another user signed in while this one was asked for.
+        if (api.userId() !== uid) return;
         if (username) {
           usernameInput.exists = true;
           usernameInput.value = "@" + username;
@@ -55,6 +62,7 @@
           },
         });
       } else {
+        usernameInput.exists = false;
         submitAnalytics({
           eventName: "Cloud Action",
           payload: {
@@ -74,31 +82,31 @@
       return;
     }
 
-    const uid = get(userAccountService).account?.uid;
-    // Create refs for both documents
-    const userDoc = doc(userCollection, uid);
-    const usernameDoc = doc(usernameCollection, username);
-
-    // Commit both docs together as a batch write.
-    const batch = writeBatch(firestore);
-
-    batch.set(userDoc, { username });
-    batch.set(usernameDoc, { uid });
-
-    await batch.commit().then(() => {
+    try {
+      const me = await api.chooseUsername(username ?? "");
       usernameInput.exists = true;
-      usernameInput.value = "@" + username;
-    });
+      usernameInput.value = "@" + me.username;
+    } catch (e: any) {
+      parentIframeCommunication({
+        windowPostMessageName: "sendLogMessage",
+        dataForParent: {
+          type: "fail",
+          message: `The username could not be saved. ${e?.message ?? e}`,
+        },
+      });
+    }
   }
 
+  let availabilityCheck = 0;
   async function checkIfUsernameAvailable(username: string) {
-    if (username.length >= 3 && username.length <= 15) {
-      const usernameRef = doc(usernameCollection, username);
-      const res = await getDoc(usernameRef).then((d) => d.data());
-      usernameInput.valid = res == undefined ? true : false;
-    } else {
+    const check = ++availabilityCheck;
+    if (!UsernameSchema.safeParse(username).success) {
       usernameInput.valid = false;
+      return;
     }
+    const available = await api.usernameAvailable(username).catch(() => false);
+    // Only the answer for what is typed now counts.
+    if (check === availabilityCheck) usernameInput.valid = available;
   }
 </script>
 
@@ -130,21 +138,23 @@
     </BlockBody>
     <BlockRow>
       <MoltenInput bind:target={nameFieldValue} />
-      <IconButton
-        iconPath="save_as_02"
-        tooltipText="Save"
-        tooltipDelay={0}
-        onClick={() => {
-          usernameInput.active = false;
-          setUserName(usernameInput.value ?? "");
-          submitAnalytics({
-            eventName: "Cloud Action",
-            payload: {
-              click: "Change user name",
-            },
-          });
-        }}
-      />
+      <span class="testid" data-testid="username-save">
+        <IconButton
+          iconPath="save_as_02"
+          tooltipText="Save"
+          tooltipDelay={0}
+          onClick={() => {
+            usernameInput.active = false;
+            setUserName(usernameInput.value ?? "");
+            submitAnalytics({
+              eventName: "Cloud Action",
+              payload: {
+                click: "Change user name",
+              },
+            });
+          }}
+        />
+      </span>
     </BlockRow>
     <div style="color: {usernameInput.valid ? '#10b981' : '#f59e0b'}">
       {usernameSelectionFeedback(usernameInput)}
@@ -173,3 +183,10 @@
   >
 {/if}
 <VersionStamp />
+
+<style>
+  /* Wraps a uikit button that cannot carry a data-testid itself. */
+  .testid {
+    display: contents;
+  }
+</style>

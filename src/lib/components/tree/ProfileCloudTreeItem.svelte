@@ -2,7 +2,8 @@
   export interface ProfileCloudCardData {
     type: string;
     name: string;
-    syncStatus: "synced" | "local" | "cloud";
+    onComputer: boolean;
+    inCloud: boolean;
     modifiedAt: Date;
   }
 </script>
@@ -34,6 +35,8 @@
 
   let data: ProfileCloudCardData;
   $: data = ($item.data as AbstractItemData<WithProfileCloudData>).item;
+  $: inCloud = data.inCloud;
+  $: onComputer = data.onComputer;
 
   function handleDragStart(e: DragEvent) {
     dispatch("drag-start");
@@ -55,6 +58,8 @@
 <svelte:element
   this={editing ? "div" : "button"}
   id={$item.id}
+  data-testid="config-item"
+  data-config-id={$item.id}
   class="{selected ? 'border-selected' : 'border-unselected'} button"
   draggable={editing ? "false" : "true"}
   use:contextTarget={editing ? { items: [] } : ctxOptions}
@@ -65,14 +70,14 @@
 >
   <div class="status-indicator">
     <div
-      class={data.syncStatus === "cloud" || data.syncStatus === "synced"
-        ? "status-cloud"
-        : "status-inactive"}
+      data-testid="indicator-cloud"
+      data-lit={inCloud}
+      class={inCloud ? "status-cloud" : "status-inactive"}
     />
     <div
-      class={data.syncStatus === "local" || data.syncStatus === "synced"
-        ? "status-local"
-        : "status-inactive"}
+      data-testid="indicator-local"
+      data-lit={onComputer}
+      class={onComputer ? "status-local" : "status-inactive"}
     />
   </div>
   <SvgIcon

@@ -1,0 +1,9 @@
+{
+  "intech": { "uid": "7ZOAy8UmSGTsNeQcKmNLMUgfEbW2" },
+  "alice": { "uid": "aliceUid" },
+  "bob": { "uid": "bobUid" },
+  "carol": { "uid": "carolOldUid" },
+  "carol2": { "uid": "carolNewUid" },
+  "dave": { "uid": "daveUid" },
+  "frank": { "uid": "frankUid" }
+}

@@ -14,3 +14,4 @@ yarn.lock
 
 # Ignore built files
 public
+/e2e/.work

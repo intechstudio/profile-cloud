@@ -1,0 +1,31 @@
+{
+    "id": "5d0f3c1e-8b2a-4c6d-9e7f-1a2b3c4d5e6f",
+    "name": "Old matched one",
+    "description": "Made up for the end-to-end suite.",
+    "type": "encoder",
+    "configType": "preset",
+    "configs": {
+        "events": [
+            {
+                "event": 0,
+                "config": "--[[@cb]] --[[Encoder Init]]"
+            },
+            {
+                "event": 2,
+                "config": "--[[@sec]] self:emo(0)self:ev0(50)self:emi(0)self:ema(127)self:ese(100)--[[@c]] --[[matched one]]"
+            }
+        ]
+    },
+    "version": {
+        "major": "1",
+        "minor": "8",
+        "patch": "1"
+    },
+    "localId": "5d0f3c1e-8b2a-4c6d-9e7f-1a2b3c4d5e6f",
+    "createdAt": "2025-03-02T10:11:12.000Z",
+    "modifiedAt": "2026-11-20T09:15:30.123Z",
+    "virtualPath": "",
+    "cloudId": "Hq3Vt8Lp2Xk9Wd4Rm7Ny",
+    "owner": "Q7fkd2LmXr9TbWv1Ns4HcYe8Pa3J",
+    "fileName": "Old matched one.json"
+}

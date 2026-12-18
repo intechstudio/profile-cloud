@@ -6,7 +6,12 @@
     matches,
     FilterValue,
     highlightMatches,
+    searchText,
   } from "./../../../routes/Filter";
+  import {
+    fileAccess,
+    type CloudHits,
+  } from "../../configmanager/ConfigManager";
   import {
     selected_config,
     selected_node_id,
@@ -86,6 +91,12 @@
 
   export const debounced_filter_value = debounced(filter_value, 300);
 
+  // Cloud configs are searched by the server; its answer comes as cloudHits.
+  $: $config_manager?.searchCloud(searchText($debounced_filter_value));
+  const noHits = writable<CloudHits | undefined>(undefined);
+  $: cloudHitsStore = $config_manager?.cloudHits ?? noHits;
+  $: cloudHits = $cloudHitsStore;
+
   $: {
     const tree = buildTree(
       configs,
@@ -94,6 +105,7 @@
       $show_supported_only,
       $hide_community_configs,
       $compatible_config_types,
+      cloudHits,
     );
     treeRoot = tree.root;
     filteredConfigs = tree.filteredConfigs;
@@ -166,7 +178,7 @@
           filterNode(child as Tree.Node, filter, level + 1);
 
           if (
-            matches((data as Tree.ItemData).item, filter) ||
+            matches((data as Tree.ItemData).item, filter, cloudHits) ||
             get(child).children.length > 0
           ) {
             filtered.push(child as Tree.Node);
@@ -189,8 +201,9 @@
     supported: boolean,
     community: boolean,
     compatibileTypes: string[],
+    hits: CloudHits | undefined,
   ) {
-    const filteredConfigs = configs.filter((e) => matches(e, filter));
+    const filteredConfigs = configs.filter((e) => matches(e, filter, hits));
     const root = Tree.create(configs, {
       showSupportedOnly: supported,
       hideCommunityConfigs: community,
@@ -237,8 +250,13 @@
     }
   }
 
+  // A light config is completed while it is dragged; the editor loads what
+  // the drag end carries.
+  let dragged: Promise<Config | undefined> | undefined;
+
   function handleDragStart(node: AbstractTreeNode<any>) {
     const config = (get(node).data as Tree.ItemData).item;
+    dragged = completeOrReport(config);
     parentIframeCommunication({
       windowPostMessageName: "configDragChange",
       dataForParent: {
@@ -253,36 +271,56 @@
     });
   }
 
-  function handleDragEnd(node: AbstractTreeNode<any>) {
-    const config = (get(node).data as Tree.ItemData).item;
+  async function handleDragEnd(node: AbstractTreeNode<any>) {
+    const target = get(dragTarget);
+    dragTarget.set(undefined);
+    const config = await dragged;
+    dragged = undefined;
     parentIframeCommunication({
       windowPostMessageName: "configDragChange",
       dataForParent: {
         drag: "end",
         config,
-        target: get(dragTarget),
+        target: config ? target : undefined,
       },
     });
-
-    dragTarget.set(undefined);
   }
 
-  // generateVirtualPresets (ConfigTree.ts) stamps a displayName ("Profile /
-  // Preset") on every synthetic preset/snippet node it fabricates for a
-  // profile's nested elements. Real, saved configs never set displayName, so
-  // it doubles as a reliable "this is a virtual node, not a loadable config"
-  // marker.
+  // The complete config, or undefined after telling the user why not.
+  async function completeOrReport(config: Config) {
+    try {
+      return (await get(config_manager)?.complete(config)) ?? config;
+    } catch (e) {
+      parentIframeCommunication({
+        windowPostMessageName: "sendLogMessage",
+        dataForParent: {
+          type: "fail",
+          message: `Could not load '${config.name}'. ${(e as Error)?.message ?? e}`,
+        },
+      });
+      return undefined;
+    }
+  }
+
+  // generateVirtualPresets (ConfigTree.ts) gives every preset it makes for a
+  // profile's elements the id <profile id>#<element>. A config's own id is a
+  // UUID, so the # marks a virtual node, not a loadable config. (The display
+  // name it also stamps is no marker: a cloud config can carry one.)
   function isVirtualPreset(config: Config) {
-    return config.displayName !== undefined;
+    return config.id.includes("#");
   }
 
   async function handleClick(node: AbstractTreeNode<any>) {
-    const config = (get(node).data as Tree.ItemData).item;
-    selected_node_id.set(config.id);
-    selected_node_label.set(config.displayName ?? config.name);
+    const clicked = (get(node).data as Tree.ItemData).item;
+    selected_node_id.set(clicked.id);
+    selected_node_label.set(clicked.displayName ?? clicked.name);
 
-    const isPreset = isVirtualPreset(config);
-    selected_config.set(isPreset ? undefined : config);
+    const isPreset = isVirtualPreset(clicked);
+    selected_config.set(isPreset ? undefined : clicked);
+
+    // A click fetches the detail of a light config.
+    const config = await completeOrReport(clicked);
+    if (!config || get(selected_node_id) !== clicked.id) return;
 
     // provideSelectedConfigForEditor's handler (grid-editor side) switches on
     // config.configType to pick the right module overlay - PRESET_LOAD for a
@@ -540,7 +578,7 @@
       get(child).children.some(
         (e) =>
           get(e).type === TreeItemType.ITEM &&
-          (get(e).data as Tree.ItemData).item.syncStatus !== "local",
+          (get(e).data as Tree.ItemData).item.inCloud,
       );
     return {
       items: [
@@ -570,6 +608,8 @@
         {
           text: [`Create a copy`, ``],
           handler: () => dispatch("create-copy", item),
+          // A copy is a new file: there is none without a folder.
+          isDisabled: () => get(fileAccess) === false,
         },
         {
           text: [`Rename`, ``],
@@ -578,7 +618,18 @@
         },
         {
           text: [`Delete`, ``],
-          handler: () => get(config_manager)?.deleteConfig(item),
+          handler: () =>
+            get(config_manager)
+              ?.deleteConfig(item)
+              .catch((e) =>
+                parentIframeCommunication({
+                  windowPostMessageName: "sendLogMessage",
+                  dataForParent: {
+                    type: "fail",
+                    message: `Failed to delete '${item.name}'. ${e?.message ?? e}`,
+                  },
+                }),
+              ),
           isDisabled: () => !item.isEditable,
         },
       ],

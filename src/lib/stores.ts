@@ -1,99 +1,41 @@
-import {
-  OAuthProvider,
-  onAuthStateChanged,
-  signInWithCredential,
-  signOut,
-  type User,
-} from "firebase/auth";
-import { writable } from "svelte/store";
-import { providerIdForToken } from "./authProvider";
-import { firebaseAuth } from "./firebase";
+import { readable } from "svelte/store";
+import { api } from "./api";
+
+// What the editor posts in its userAuthentication message.
+type AuthEvent = { event?: string; providerId?: string; idToken?: string };
+
+type Account = { uid: string };
 
 function createUserAccountService() {
-  const { subscribe, set, update } = writable<{
-    account: User | null;
-    credential?: null;
-  }>({ account: null }, () => {
-    return () => {
-      // this function is called, when no more subscribers are listening to the store
-      authChangeUnsubscribe();
-    };
-  });
+  // The signed-in user, as the API client knows them.
+  const { subscribe } = readable<{ account: Account | null }>(
+    { account: null },
+    (set) => {
+      const update = (userId: string | undefined) =>
+        set({ account: userId ? { uid: userId } : null });
+      update(api.userId());
+      const stop = api.onUserChange(update);
+      return () => {
+        stop();
+      };
+    },
+  );
 
-  let signedIn: { idToken: string; uid: string } | undefined;
-
-  async function authenticateUser(credential: {
-    event?: string;
-    providerId?: string;
-    idToken?: string;
-    email?: string;
-    password?: string;
-    credential?: any;
-  }) {
-    let cred;
-
-    if (!credential || credential?.event == "logout") {
-      console.log("signing out");
-      signedIn = undefined;
-      signOut(firebaseAuth);
+  // Signing in is keeping the token the editor sends. A token for another
+  // user than the current one is a change of user.
+  function authenticateUser(authEvent: AuthEvent | undefined) {
+    if (!authEvent || authEvent.event === "logout") {
+      api.signOut();
       return;
     }
-    // the editor re-posts the same token on remount; a refreshed one still signs in
-    if (
-      credential.idToken &&
-      credential.idToken === signedIn?.idToken &&
-      firebaseAuth.currentUser?.uid === signedIn.uid
-    ) {
-      return;
-    }
-    const provider = new OAuthProvider(
-      providerIdForToken(credential.idToken, import.meta.env.PUBLIC_APP_ENV),
-    );
-    cred = provider.credential({
-      idToken: credential.idToken,
-    });
-
-    if (!cred) return;
-
-    return await signInWithCredential(firebaseAuth, cred)
-      .then((user) => {
-        if (credential.idToken) {
-          signedIn = { idToken: credential.idToken, uid: user.user.uid };
-        }
-        console.log("authenticated in profile cloud", user);
-      })
-      .catch((error) => {
-        console.log("what is error", error);
-      });
+    if (authEvent.idToken) api.signIn(authEvent.idToken);
   }
 
   function logout() {
-    signedIn = undefined;
-    signOut(firebaseAuth)
-      .then((res) => {
-        set({ account: null });
-      })
-      .catch((error) => {
-        console.log(error);
-      });
+    api.signOut();
   }
 
-  // we must unsubscribe on store unsubscription from this as well!
-  const authChangeUnsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
-    console.log({ user });
-    if (user !== null || user !== undefined) {
-      set({ account: user });
-      // User is signed in, see docs for a list of available properties
-    } else {
-      set({ account: null });
-    }
-  });
-
-  return {
-    subscribe,
-    logout,
-    authenticateUser,
-  };
+  return { subscribe, logout, authenticateUser };
 }
 
 export const userAccountService = createUserAccountService();

@@ -1,14 +1,4 @@
-import { doc, getDoc } from "firebase/firestore";
-import { userCollection } from "../lib/collections";
 import { parentIframeCommunication } from "../lib/utils";
-
-export async function getUserNameByUid(uid: string) {
-  const userRef = doc(userCollection, uid);
-  const user: string = await getDoc(userRef).then(
-    (res) => res.data()?.username,
-  );
-  return user;
-}
 
 export function usernameSelectionFeedback(obj: any) {
   let str = "";

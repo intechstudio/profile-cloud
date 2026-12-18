@@ -1,0 +1,31 @@
+{
+    "id": "2e4f6a8c-0b1d-4e3f-a5c7-e9f1b3d5a7c9",
+    "name": "Old duplicate",
+    "description": "Made up for the end-to-end suite.",
+    "type": "encoder",
+    "configType": "preset",
+    "configs": {
+        "events": [
+            {
+                "event": 0,
+                "config": "--[[@cb]] --[[Encoder Init]]"
+            },
+            {
+                "event": 2,
+                "config": "--[[@sec]] self:emo(0)self:ev0(50)self:emi(0)self:ema(127)self:ese(100)--[[@c]] --[[duplicate]]"
+            }
+        ]
+    },
+    "version": {
+        "major": "1",
+        "minor": "8",
+        "patch": "1"
+    },
+    "localId": "2e4f6a8c-0b1d-4e3f-a5c7-e9f1b3d5a7c9",
+    "createdAt": "2025-09-09T09:09:09.000Z",
+    "modifiedAt": "2026-09-30T11:00:00.000Z",
+    "virtualPath": "",
+    "cloudId": "Mv5Cx8Ja1Nr4Ws7Kd2Ty",
+    "owner": "Q7fkd2LmXr9TbWv1Ns4HcYe8Pa3J",
+    "fileName": "Old duplicate copy.json"
+}

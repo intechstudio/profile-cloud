@@ -5,6 +5,7 @@
   import EditorLayout from "./routes/EditorLayout.svelte";
   import { compareSemVer } from "semver-parser";
   import { parentIframeCommunication } from "./lib/utils";
+  import { fileAccess } from "./lib/configmanager/ConfigManager";
 
   let isEditorVersionCompatible = true;
 
@@ -19,6 +20,7 @@
 
   onMount(async () => {
     let editorVersionResponse = await profileCloudMounted();
+    fileAccess.set(editorVersionResponse.fileAccess);
     if (
       editorVersionResponse.data &&
       compareSemVer(editorVersionResponse.data, "1.3.6") >= 0

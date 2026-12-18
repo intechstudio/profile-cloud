@@ -4,7 +4,15 @@ import { sveltePreprocess } from "svelte-preprocess";
 import { notifyEditorAfterBuildPlugin } from "./vite.postbuild";
 import path from "path";
 
+// The build bundled into the editor (npm-package) is not loaded from the
+// Profile Cloud host, so it cannot learn the API address from where it came
+// from: it calls the production host (src/lib/api.ts).
+const bundled = process.env.WEB_COMPONENT_NAME == "profile-cloud-offline";
+
 export default defineConfig({
+  define: {
+    "import.meta.env.PUBLIC_BUNDLED": JSON.stringify(String(bundled)),
+  },
   resolve: {
     alias: {
       // svelte-splitpanes (pulled in transitively via grid-uikit's
@@ -56,10 +64,7 @@ export default defineConfig({
       name: "profile-cloud-offline",
       fileName: "components",
     },
-    outDir:
-      process.env.WEB_COMPONENT_NAME == "profile-cloud-offline"
-        ? "npm-package/dist"
-        : "public/wc",
+    outDir: bundled ? "npm-package/dist" : "public/wc",
   },
   envPrefix: "PUBLIC_",
 });

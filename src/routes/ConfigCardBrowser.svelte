@@ -1,14 +1,7 @@
 <script lang="ts">
-  import {
-    createEventDispatcher,
-    getContext,
-    onDestroy,
-    onMount,
-  } from "svelte";
+  import { createEventDispatcher, getContext, onDestroy } from "svelte";
   import { SvgIcon, IconButton, tooltip } from "@intechstudio/grid-uikit";
   import type { Config } from "../lib/schemas";
-  import { doc, getDoc } from "firebase/firestore";
-  import { userCollection } from "../lib/collections";
 
   const dispatchEvent = createEventDispatcher();
 
@@ -22,19 +15,8 @@
 
   const display = getContext("display");
 
-  let configOwner: string = "";
-  onMount(() => {
-    if (data.owner) {
-      const userRef = doc(userCollection, data.owner);
-      getDoc(userRef)
-        .then((res) => res.data()?.username)
-        .then((username) => {
-          if (username) {
-            configOwner = "@" + username;
-          }
-        });
-    }
-  });
+  // The list carries the owner's username.
+  $: configOwner = data.ownerName ? "@" + data.ownerName : "";
 
   onDestroy(() => {});
 
