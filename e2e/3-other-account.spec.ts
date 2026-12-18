@@ -113,6 +113,20 @@ test("another account signed in on the same computer cannot change A's files", a
   const aRows = await db.configsOf(a.id);
   const bCloud = presetFile({ name: "B cloud" });
 
+  // PUTs of A's ids since a request index. Backup uploads only the user's own
+  // copies; the server would refuse B's PUT of A's id, so the request is the
+  // only trace.
+  const putsOfA = (from: number) =>
+    editor.apiRequests
+      .slice(from)
+      .filter(
+        (r) =>
+          r.method === "PUT" &&
+          aFileIds.has(r.path.replace(/^\/v1\/configs\//, "")),
+      );
+  // The request index when B last signed in.
+  let fromB = 0;
+
   const bSeesNoPrivateConfigOfA = async () => {
     expect(await panel.listed(ids.cloudOnly)).toBe(false);
     for (const id of [ids.private, ids.public, ids.oldFormat]) {
@@ -132,16 +146,18 @@ test("another account signed in on the same computer cannot change A's files", a
       modifiedAt: new Date(Date.now() - 3600 * 1000),
     });
     await editor.signOut();
+    fromB = editor.apiRequests.length;
     await editor.signIn(b, browser);
     await expect(panel.signedInAs).toContainText(bName);
     await expect.poll(() => panel.listed(bCloud.id)).toBe(true);
     await bSeesNoPrivateConfigOfA();
   });
 
-  await test.step("B presses Refresh and two backup checks run", async () => {
+  await test.step("B presses Refresh, and none of B's backup checks uploads A's files", async () => {
     await panel.refresh();
-    await panel.refresh();
+    await panel.refreshAndSettle();
     await bSeesNoPrivateConfigOfA();
+    expect(putsOfA(fromB)).toEqual([]);
   });
 
   await test.step("B presses Upload on A's private file", async () => {
@@ -174,6 +190,7 @@ test("another account signed in on the same computer cannot change A's files", a
     await panel.select(ids.cloudOnly);
     await expect(panel.detailName).toHaveValue("A cloud only");
     await expect(modules.loadProfileButton(0)).toBeVisible();
+    fromB = editor.apiRequests.length;
     await editor.signIn(b, browser, { overSession: true });
     await expect(panel.signedInAs).toContainText(bName);
   });
@@ -189,6 +206,12 @@ test("another account signed in on the same computer cannot change A's files", a
     }
     expect(await panel.listed(ids.cloudOnly)).toBe(false);
     await bSeesNoPrivateConfigOfA();
+  });
+
+  // After the check above: a Refresh would reload the list it looks at.
+  await test.step("signed in over A's session, B's backup checks upload none of A's files either", async () => {
+    await panel.refreshAndSettle();
+    expect(putsOfA(fromB)).toEqual([]);
   });
 
   await test.step("A's files are byte for byte the same, with the same times", async () => {
