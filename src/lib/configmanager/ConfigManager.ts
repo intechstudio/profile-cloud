@@ -471,6 +471,9 @@ export function createConfigManager(observer: {
           modifiedAt: fileTime(local) ?? local.modifiedAt,
         });
         pendingCreates.delete(id);
+        // A list asked for before this upload is stale: drop it, or a check
+        // it starts would upload the file again.
+        listSeq++;
         details.set(id, saved);
         cloud.set(id, saved);
         uploaded = true;
@@ -586,6 +589,8 @@ export function createConfigManager(observer: {
       ...fileFields({ ...local, id }),
       modifiedAt: fileTime(local) ?? local.modifiedAt,
     });
+    // A list asked for before this upload is stale: drop it.
+    listSeq++;
     details.set(id, saved);
     await loadList();
   }
