@@ -31,7 +31,7 @@ export type Refusal = {
 
 // The first bytes of a PNG, JPEG, GIF or WebP file. Anything else is
 // refused before sharp opens it, so no other decoder ever runs on an upload.
-function isAcceptedFormat(input: Uint8Array) {
+export function isAcceptedFormat(input: Uint8Array) {
   const startsWith = (bytes: number[], offset = 0) =>
     bytes.every((byte, i) => input[offset + i] === byte);
   const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));

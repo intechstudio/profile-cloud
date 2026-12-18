@@ -4,7 +4,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import { reworkImage } from "../src/lib/server/images.ts";
+import { isAcceptedFormat, reworkImage } from "../src/lib/server/images.ts";
 import {
   imageObjects,
   type Account,
@@ -191,10 +191,14 @@ export async function reworkObjects(source: Source, names: string[]) {
   const worker = async () => {
     for (let name = queue.shift(); name; name = queue.shift()) {
       const bytes = await source.readObject(name);
-      const pages = await sharp(bytes)
-        .metadata()
-        .then((m) => m.pages ?? 1)
-        .catch(() => 1);
+      // Only the four accepted formats are opened, as on upload; anything
+      // else is refused by reworkImage without being decoded.
+      const pages = isAcceptedFormat(bytes)
+        ? await sharp(bytes)
+            .metadata()
+            .then((m) => m.pages ?? 1)
+            .catch(() => 1)
+        : 1;
       const animated = pages > 1;
       let result = await reworkImage(bytes);
       let firstFrameOnly = false;
