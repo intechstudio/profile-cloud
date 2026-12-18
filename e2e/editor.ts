@@ -78,39 +78,45 @@ export class Editor {
     app.process().stdout?.on("data", (data) => log.push(String(data)));
     app.process().stderr?.on("data", (data) => log.push(String(data)));
 
-    // Keep the authorize URL instead of opening the system browser, and
-    // open nothing else either (the sign-out page, links in the panel).
-    await app.evaluate(({ shell }) => {
-      const opened: string[] = [];
-      Object.assign(globalThis, { __e2eOpened: opened });
-      shell.openExternal = async (url: string) => {
-        opened.push(url);
-      };
-    });
+    try {
+      // Keep the authorize URL instead of opening the system browser, and
+      // open nothing else either (the sign-out page, links in the panel).
+      await app.evaluate(({ shell }) => {
+        const opened: string[] = [];
+        Object.assign(globalThis, { __e2eOpened: opened });
+        shell.openExternal = async (url: string) => {
+          opened.push(url);
+        };
+      });
 
-    // Nothing leaves this computer: no Firebase, no analytics, no package
-    // lists. The test server and Keycloak are local.
-    await app.context().route(/^https?:/, (route) => {
-      const url = new URL(route.request().url());
-      if (LOCAL_HOSTS.has(url.hostname)) return route.continue();
-      blocked.push(url.href);
-      return route.abort("internetdisconnected");
-    });
+      // Nothing leaves this computer: no Firebase, no analytics, no package
+      // lists. The test server and Keycloak are local.
+      await app.context().route(/^https?:/, (route) => {
+        const url = new URL(route.request().url());
+        if (LOCAL_HOSTS.has(url.hostname)) return route.continue();
+        blocked.push(url.href);
+        return route.abort("internetdisconnected");
+      });
 
-    const window = await app.firstWindow();
-    window.on("console", (message) =>
-      log.push(`[window ${message.type()}] ${message.text()}\n`),
-    );
-    window.on("request", (request) => {
-      if (request.url().startsWith(SERVER_URL)) {
-        apiRequests.push({
-          method: request.method(),
-          path: new URL(request.url()).pathname,
-        });
-      }
-    });
-    await window.waitForLoadState("domcontentloaded");
-    return new Editor(app, window, options, apiRequests, blocked, log);
+      const window = await app.firstWindow();
+      window.on("console", (message) =>
+        log.push(`[window ${message.type()}] ${message.text()}\n`),
+      );
+      window.on("request", (request) => {
+        if (request.url().startsWith(SERVER_URL)) {
+          apiRequests.push({
+            method: request.method(),
+            path: new URL(request.url()).pathname,
+          });
+        }
+      });
+      await window.waitForLoadState("domcontentloaded");
+      return new Editor(app, window, options, apiRequests, blocked, log);
+    } catch (e) {
+      // Not handed to the fixture, which closes only the editors it gets.
+      await closeApp(app);
+      throw e;
+    }
   }
 
   async openedUrls(): Promise<string[]> {
@@ -175,16 +181,20 @@ export class Editor {
   }
 
   async close() {
-    const child = this.app.process();
-    if (child.exitCode !== null) return;
-    const exited = new Promise((done) => child.once("exit", done));
-    await Promise.race([
-      this.app.close().catch(() => {}),
-      new Promise((done) => setTimeout(done, 10_000)),
-    ]);
-    if (child.exitCode === null) child.kill();
-    await exited;
+    await closeApp(this.app);
   }
+}
+
+async function closeApp(app: ElectronApplication) {
+  const child = app.process();
+  if (child.exitCode !== null) return;
+  const exited = new Promise((done) => child.once("exit", done));
+  await Promise.race([
+    app.close().catch(() => {}),
+    new Promise((done) => setTimeout(done, 10_000)),
+  ]);
+  if (child.exitCode === null) child.kill();
+  await exited;
 }
 
 function writeSettings(file: string, folder: string) {
