@@ -157,6 +157,25 @@ test("a pasted Retina screenshot is stored as a WebP within 1500 × 1500 and 500
   assert.deepEqual(served, row.data);
   const meta = await sharp(served).metadata();
   assert.deepEqual([meta.format, meta.width, meta.height], ["webp", 1500, 938]);
+
+  // The code is as sharp as in a plain resize: on average its pixels differ
+  // by under 3 of 255. A slight blur already makes that 6.
+  const codeArea = { left: 60, top: 140, width: 760, height: 700 };
+  const pixels = (image: Buffer) =>
+    sharp(image).extract(codeArea).removeAlpha().raw().toBuffer();
+  const expected = await pixels(
+    await sharp(png).resize(1500, 1500, { fit: "inside" }).png().toBuffer(),
+  );
+  const actual = await pixels(served);
+  const { channels } = await sharp(expected, {
+    raw: { width: codeArea.width, height: codeArea.height, channels: 3 },
+  }).stats();
+  assert.ok(channels[0].stdev > 20, "the code area holds text");
+  let difference = 0;
+  for (let i = 0; i < expected.length; i++) {
+    difference += Math.abs(expected[i] - actual[i]);
+  }
+  assert.ok(difference / expected.length < 3, "the text is still sharp");
 });
 
 test("a phone photo is turned upright and stored without its GPS position", async () => {
