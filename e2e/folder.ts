@@ -57,3 +57,35 @@ export async function snapshotFolder(folder: string) {
     ]),
   );
 }
+
+// The editor keeps configs in <profile folder>/configs.
+export function configsDir(folder: string) {
+  return path.join(folder, "configs");
+}
+
+export async function readConfigs(folder: string) {
+  return readFolder(configsDir(folder));
+}
+
+// A config file written from outside the editor, as an agent, a pendrive or
+// a hand edit would. `time` sets its modified time (milliseconds).
+export async function writeConfigFile(
+  folder: string,
+  fileName: string,
+  content: Record<string, unknown> | string,
+  time?: number,
+) {
+  const file = path.join(configsDir(folder), fileName);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(
+    file,
+    typeof content === "string" ? content : JSON.stringify(content, null, 4),
+  );
+  if (time !== undefined) await fs.utimes(file, time / 1000, time / 1000);
+}
+
+// The modified time a test compares: whole milliseconds, as the database and
+// the client keep them.
+export function fileTime(file: FolderFile) {
+  return Math.floor(file.modifiedMs);
+}

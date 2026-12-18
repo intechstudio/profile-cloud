@@ -1,8 +1,7 @@
 // The Profile Cloud panel in the editor: the nav button that opens it, and
-// the element the editor loads into it from the server.
-//
-// The element's parts get data-testid attributes with the client on the API;
-// until then the sign-in button is found by its name.
+// the element the editor loads into it from the server. The element's parts
+// carry data-testid attributes; a uikit button cannot carry one itself, so
+// the action ids sit on a wrapper around it.
 
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -14,8 +13,16 @@ export class ProfileCloudPanel {
   readonly signInButton: Locator;
   // The editor's own window that the panel's sign-in button opens.
   readonly signInModalButton: Locator;
+  readonly items: Locator;
+  readonly refreshButton: Locator;
+  readonly refreshDot: Locator;
+  // The selected config's card.
+  readonly detailName: Locator;
+  // The account block: the username to choose, or "Logged in as <name>".
+  readonly usernameField: Locator;
+  readonly signedInAs: Locator;
 
-  constructor(page: Page) {
+  constructor(readonly page: Page) {
     this.navButton = page.getByTestId("nav-profile-cloud");
     this.element = page.locator("profile-cloud-prod");
     this.loadError = page.getByText("Sorry, can't load Profile Cloud");
@@ -26,6 +33,17 @@ export class ProfileCloudPanel {
       .getByText("Login to profile cloud")
       .locator("..")
       .getByRole("button", { name: "Sign in" });
+    this.items = this.element.getByTestId("config-item");
+    this.refreshButton = this.element
+      .getByTestId("refresh")
+      .getByRole("button");
+    this.refreshDot = this.element.getByTestId("refresh-dot");
+    this.detailName = this.element.getByPlaceholder("Add name");
+    this.usernameField = this.element
+      .getByTestId("username-save")
+      .locator("xpath=..")
+      .getByRole("textbox");
+    this.signedInAs = this.element.getByText(/Logged in as/);
   }
 
   // The nav button toggles the panel, and the editor may start with it open.
@@ -38,5 +56,57 @@ export class ProfileCloudPanel {
       });
     }).toPass();
     await expect(this.element).toBeInViewport();
+    // The list has rendered: the element is mounted and has its files.
+    await expect(this.element.getByText(/^My Configs/)).toBeVisible();
+  }
+
+  item(id: string) {
+    return this.element.locator(
+      `[data-testid="config-item"][data-config-id="${id}"]`,
+    );
+  }
+
+  // Which of the two indicators are lit: on this computer, in the cloud.
+  async where(id: string) {
+    const item = this.item(id);
+    const lit = async (name: string) =>
+      (await item.getByTestId(name).getAttribute("data-lit")) === "true";
+    return {
+      computer: await lit("indicator-local"),
+      cloud: await lit("indicator-cloud"),
+    };
+  }
+
+  async select(id: string) {
+    await this.item(id).click();
+    await expect(this.item(id)).toHaveClass(/border-selected/);
+  }
+
+  action(
+    name: "delete" | "overwrite" | "link" | "copy" | "download" | "upload",
+  ) {
+    return this.element.getByTestId(`action-${name}`).getByRole("button");
+  }
+
+  // Delete and Overwrite ask in a tooltip first.
+  async confirm(name: "delete" | "overwrite") {
+    await this.action(name).click();
+    await this.page
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+  }
+
+  // "+" in the panel: saves the selected module, element or snippet.
+  async saveFromEditor(kind: RegExp, name: string) {
+    await this.element.getByRole("button", { name: "+", exact: true }).click();
+    await this.element.getByRole("radio").filter({ hasText: kind }).click();
+    await this.element.getByRole("button", { name: "Next" }).click();
+    await this.element.getByRole("textbox").fill(name);
+    await this.element.getByRole("button", { name: "Save" }).click();
+  }
+
+  async rename(name: string) {
+    await this.detailName.fill(name);
+    await this.detailName.press("Enter");
   }
 }
