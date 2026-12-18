@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, unlink } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -132,7 +132,7 @@ test("a dry run writes nothing; a committed run copies everything into an empty 
   assert.match(reset.output, /Verify: passed/);
 });
 
-test("a snapshot saved with --save reads back with --from into the same plan, and --save refuses a folder that is not empty", async () => {
+test("a snapshot saved with --save reads back with --from into the same plan; --save refuses a folder that is not empty, and --from refuses a snapshot missing an image or its snapshot.json", async () => {
   const dir = await mkdtemp(join(tmpdir(), "migration-snapshot-"));
   const snapshot = join(dir, "snapshot");
   const save = await run(
@@ -148,6 +148,18 @@ test("a snapshot saved with --save reads back with --from into the same plan, an
   );
   assert.equal(saved.from, "tests/fixtures/firebase");
   assert.equal(saved.counts.configs, 11);
+  assert.deepEqual(
+    (await readdir(snapshot)).sort(),
+    [
+      "accounts.json",
+      "config_images",
+      "configs.json",
+      "snapshot.json",
+      "usernames.json",
+      "users.json",
+    ],
+    "the incomplete marker is gone once the save finished",
+  );
 
   const again = await run(
     "--from",
@@ -177,5 +189,23 @@ test("a snapshot saved with --save reads back with --from into the same plan, an
   assert.deepEqual(
     await plan(snapshot, "from-snapshot"),
     await plan("tests/fixtures/firebase", "from-fixtures"),
+  );
+
+  // A copy without snapshot.json, and the snapshot with one image gone.
+  const unmarked = join(dir, "unmarked");
+  await cp(snapshot, unmarked, { recursive: true });
+  await unlink(join(unmarked, "snapshot.json"));
+  const images = join(snapshot, "config_images");
+  await unlink(join(images, (await readdir(images))[0]));
+  const dryRun = (from: string) =>
+    run("--from", from, "--uid-map", "tests/fixtures/firebase/uid-map.json");
+  const noSnapshot = await dryRun(unmarked);
+  assert.equal(noSnapshot.code, 2, noSnapshot.output);
+  assert.match(noSnapshot.output, /no snapshot\.json, not a saved snapshot/);
+  const imageGone = await dryRun(snapshot);
+  assert.equal(imageGone.code, 2, imageGone.output);
+  assert.match(
+    imageGone.output,
+    /does not match its snapshot\.json: objects 4, snapshot\.json says 5/,
   );
 });

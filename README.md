@@ -129,7 +129,16 @@ Agents never call Firebase. The owner reads it once, by hand, with their own
 users, usernames and configs collections, and every object under
 `config_images/`, in the format `--from` reads, plus `snapshot.json` with the
 project, the bucket, the time of the read and the counts. It writes nothing
-else, needs no uid map, and refuses a folder that is not empty.
+else and needs no uid map. It refuses a folder that is not empty, even one
+holding only a `.DS_Store`, so let the command create the folder. Each
+downloaded object must have the size Storage lists for it, and a zero-byte
+`config_images/` folder placeholder is skipped, with a line saying so.
+
+While the save runs, the folder holds a file named `incomplete`; it is removed
+last. If the save stops (an error, an expired login, Ctrl-C), the file stays,
+the command says so, and `--from` refuses the folder: delete it and save
+again. `--from` also refuses a folder without `snapshot.json`, or whose
+contents do not match the counts in it.
 
 ```sh
 gcloud auth login
@@ -137,9 +146,9 @@ node scripts/migrate-from-firebase.ts --project profile-cloud --bucket profile-c
 ```
 
 The snapshot holds personal data: Firebase uids with their sign-in
-identities, every user document, usernames and configs. Keep it outside any
-repository, next to the uid map in `~/Documents/Code/auth/exports/`, and
-delete it after the cutover. Every dry run and rehearsal then reads it
+identities, every user document, usernames and configs. Keep it next to the
+uid map, in the auth checkout's git-ignored `exports/` folder, never in a
+tracked folder of any repository, and delete it after the cutover. Every dry run and rehearsal then reads it
 instead of Firebase:
 
 ```sh

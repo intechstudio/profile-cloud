@@ -1,7 +1,14 @@
 // Reads what the migration needs into plain data: from Firebase with the
 // operator's gcloud login, or from a folder of JSON files, made up for tests
 // or saved from Firebase once with saveToDir. Never writes to Firebase.
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { isAcceptedFormat, reworkImage } from "../src/lib/server/images.ts";
@@ -23,8 +30,18 @@ const PAGE_SIZE = 1000;
 const CONCURRENCY = 4;
 
 // accounts.json, users.json, usernames.json and configs.json as Firebase
-// would give them, and config_images/ with one file per Storage object.
+// would give them, config_images/ with one file per Storage object, and
+// snapshot.json with the counts of all of it. A folder whose save did not
+// finish, or that does not match its snapshot.json, is refused.
 export async function readFromDir(dir: string): Promise<Source> {
+  if (await exists(join(dir, INCOMPLETE))) {
+    throw new NotASnapshot(
+      `${dir}: the save into it did not finish; delete it and save again`,
+    );
+  }
+  if (!(await exists(join(dir, SNAPSHOT)))) {
+    throw new NotASnapshot(`${dir}: no ${SNAPSHOT}, not a saved snapshot`);
+  }
   const json = async (name: string) =>
     JSON.parse(await readFile(join(dir, name), "utf8"));
   const imageDir = join(dir, IMAGE_PREFIX);
@@ -35,22 +52,55 @@ export async function readFromDir(dir: string): Promise<Source> {
       size: (await stat(join(imageDir, name))).size,
     })),
   );
+  const data: FirebaseData = {
+    accounts: await json("accounts.json"),
+    users: await json("users.json"),
+    usernames: await json("usernames.json"),
+    configs: await json("configs.json"),
+    objects,
+  };
+  const expected: Record<string, number> = (await json(SNAPSHOT)).counts ?? {};
+  const differ = Object.entries(countsOf(data))
+    .filter(([name, n]) => expected[name] !== n)
+    .map(([name, n]) => `${name} ${n}, ${SNAPSHOT} says ${expected[name]}`);
+  if (differ.length) {
+    throw new NotASnapshot(
+      `${dir} does not match its ${SNAPSHOT}: ${differ.join("; ")}`,
+    );
+  }
+  return { data, readObject: (name) => readFile(join(imageDir, name)) };
+}
+
+export class NotASnapshot extends Error {}
+
+// Present while a save is under way: a save that stops leaves it behind,
+// and readFromDir refuses the folder.
+export const INCOMPLETE = "incomplete";
+const SNAPSHOT = "snapshot.json";
+
+const exists = (path: string) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
+
+function countsOf(data: FirebaseData) {
   return {
-    data: {
-      accounts: await json("accounts.json"),
-      users: await json("users.json"),
-      usernames: await json("usernames.json"),
-      configs: await json("configs.json"),
-      objects,
-    },
-    readObject: (name) => readFile(join(imageDir, name)),
+    accounts: data.accounts.length,
+    users: Object.keys(data.users).length,
+    usernames: Object.keys(data.usernames).length,
+    configs: Object.keys(data.configs).length,
+    objects: data.objects.length,
+    objectBytes: data.objects.reduce((n, o) => n + o.size, 0),
   };
 }
 
 // Writes a source into an empty or new folder in the format readFromDir
 // reads, every object under config_images/ included, then snapshot.json
-// with the origin (where and when it was read) and the counts. The files hold personal
-// data, so only the operator can read them.
+// with the origin (where and when it was read) and the counts. The marker
+// file `incomplete` is written first and removed last. A zero-byte object
+// named config_images/ itself is a folder placeholder and is skipped. The
+// files hold personal data, so only the operator can read them.
 export async function saveToDir(
   source: Source,
   dir: string,
@@ -59,41 +109,58 @@ export async function saveToDir(
   if ((await readdir(dir).catch(() => [])).length > 0) {
     throw new Error(`${dir} is not empty`);
   }
-  const { data } = source;
+  const skipped = source.data.objects
+    .filter((o) => o.name === "" && o.size === 0)
+    .map(() => IMAGE_PREFIX);
+  const data = {
+    ...source.data,
+    objects: source.data.objects.filter((o) => o.name !== "" || o.size !== 0),
+  };
   for (const { name } of data.objects) {
     if (!name || name.includes("/") || name === "." || name === "..") {
       throw new Error(`cannot save the Storage object ${IMAGE_PREFIX}${name}`);
     }
   }
-  const imageDir = join(dir, IMAGE_PREFIX);
-  await mkdir(imageDir, { recursive: true, mode: 0o700 });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const write = (path: string, content: string | Uint8Array) =>
     writeFile(path, content, { mode: 0o600, flag: "wx" });
   const json = (name: string, value: unknown) =>
     write(join(dir, name), JSON.stringify(value, null, 2) + "\n");
+  await write(
+    join(dir, INCOMPLETE),
+    "The save into this folder did not finish. Delete the folder and save again.\n",
+  );
+  const imageDir = join(dir, IMAGE_PREFIX);
+  await mkdir(imageDir, { mode: 0o700 });
   await json("accounts.json", data.accounts);
   await json("users.json", data.users);
   await json("usernames.json", data.usernames);
   await json("configs.json", data.configs);
 
-  const queue = data.objects.map((o) => o.name);
+  // The size from the listing is what a run against Firebase counts, so the
+  // saved file must have exactly that many bytes.
+  const queue = [...data.objects];
   const worker = async () => {
-    for (let name = queue.shift(); name; name = queue.shift()) {
-      await write(join(imageDir, name), await source.readObject(name));
+    for (let o = queue.shift(); o; o = queue.shift()) {
+      const bytes = await source.readObject(o.name);
+      if (bytes.length !== o.size) {
+        throw new Error(
+          `${IMAGE_PREFIX}${o.name}: downloaded ${bytes.length} bytes, listed ${o.size}`,
+        );
+      }
+      await write(join(imageDir, o.name), bytes);
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-  const counts = {
-    accounts: data.accounts.length,
-    users: Object.keys(data.users).length,
-    usernames: Object.keys(data.usernames).length,
-    configs: Object.keys(data.configs).length,
-    objects: data.objects.length,
-    objectBytes: data.objects.reduce((n, o) => n + o.size, 0),
-  };
-  await json("snapshot.json", { ...origin, counts });
-  return counts;
+  const counts = countsOf(data);
+  await json(SNAPSHOT, {
+    ...origin,
+    counts,
+    ...(skipped.length ? { skipped } : {}),
+  });
+  await unlink(join(dir, INCOMPLETE));
+  return { counts, skipped };
 }
 
 // Auth accounts, the users, usernames and configs collections, and the

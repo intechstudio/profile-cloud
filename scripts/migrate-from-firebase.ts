@@ -6,10 +6,13 @@
 // Usage: see README, "Migration from Firebase".
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { connect, migrateDatabase } from "../src/lib/server/db.ts";
 import { featuredUids, planMigration, type UidMap } from "./migration-plan.ts";
 import {
+  INCOMPLETE,
+  NotASnapshot,
   readFirebase,
   readFromDir,
   reworkReferenced,
@@ -57,13 +60,24 @@ console.log(`Source: ${args.from ?? `Firebase project ${args.project}`}`);
 if (args.save) {
   console.log(`Mode: save into ${args.save}, no plan and no database`);
   const readAt = new Date().toISOString();
-  const counts = await saveToDir(await read(), args.save, {
+  const saved = await saveToDir(await read(), args.save, {
     ...(args.from ? { from: args.from } : { project: args.project!, bucket }),
     readAt,
+  }).catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    if (existsSync(join(args.save!, INCOMPLETE))) {
+      console.error(
+        `${args.save} is incomplete: delete it before a new save; --from refuses it.`,
+      );
+    }
+    process.exit(1);
   });
   console.log(`Saved to ${args.save}:`);
-  for (const [name, n] of Object.entries(counts)) {
+  for (const [name, n] of Object.entries(saved.counts)) {
     console.log(`  ${name}: ${n}`);
+  }
+  for (const name of saved.skipped) {
+    console.log(`Skipped ${name} itself, a zero-byte folder placeholder`);
   }
   process.exit(0);
 }
@@ -153,7 +167,9 @@ process.exit(failed ? 1 : 0);
 
 function read() {
   return args.from
-    ? readFromDir(args.from)
+    ? readFromDir(args.from).catch((e) =>
+        e instanceof NotASnapshot ? fail(e.message) : Promise.reject(e),
+      )
     : readFirebase({
         project: args.project!,
         bucket,
