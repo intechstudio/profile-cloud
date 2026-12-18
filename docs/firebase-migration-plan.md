@@ -679,12 +679,17 @@ an editor from before this change.
   of a millisecond; `shouldUpload` rounds it down.
 - `configImportCommunication`: the config to write, as today. To write the
   cloud version of a config, the element adds `setFileModifiedAt`, the cloud
-  copy's `modifiedAt`, and the file gets that time. Without it the file gets
-  the time of the write, also when the config still carries the
-  `fileModifiedAt` of the list, which is the case for an ordinary edit.
-  Neither field is written into the file. A `setFileModifiedAt` that is not
-  a number is refused and nothing is written. An older editor writes the
-  field into the file and leaves the time of the write.
+  copy's `modifiedAt`, and the file gets that time, to the millisecond. If
+  the name changed, the file is written under the new name before the old
+  name is removed. Without `setFileModifiedAt` the file gets the time of
+  the write, also when the config still carries the `fileModifiedAt` of the
+  list, which is the case for an ordinary edit.
+  Neither field is written into the file, and neither is ever read from a
+  file's content. A `setFileModifiedAt` that is not a number is refused and
+  nothing is written. The element sends `setFileModifiedAt`, like
+  `refreshLocalConfigs`, only when `fileAccess` is `true`. It refuses
+  editors older than the cutover release anyway, by the minimum version
+  (section 4.8).
 - `refreshLocalConfigs` (new, no data): the editor reads the folder again,
   sends a fresh `localConfigs` message and then answers `{ ok: true }`.
   Without file access it answers `ok: false`. An older editor never answers
