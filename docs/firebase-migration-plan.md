@@ -283,8 +283,10 @@ Simpler than in Firestore, as agreed:
   code never writes anything else. Only the owner can change a config.
 - **One username table** instead of the `users` and `usernames` documents
   that had to be written together.
-- **No hardcoded owner ids.** The five uids in `Configuration.json` become
-  the `featured` column, set by the migration and changed later with SQL.
+- **No hardcoded owner ids.** The five uids that `Configuration.json` held
+  become the `featured` column, set by the migration and changed later with
+  SQL. The client no longer has them; the migration reads them from
+  `scripts/featured-uids.json`.
 
 `editor_configs` holds the document; `editor_config_index` holds what the list shows and
 what search looks at, in the shape those queries need. It is the same idea
@@ -834,8 +836,8 @@ What it does, in order:
    converted, the two type fix-ups applied, `access` dropped, owner
    replaced by the mapped id, and its `editor_config_index` row written with the
    function the server uses.
-4. **Featured owners.** The five uids from `Configuration.json` set
-   `featured`. The script stops if one of them has no Keycloak id.
+4. **Featured owners.** The five uids in `scripts/featured-uids.json` (moved
+   there from `Configuration.json`) set `featured`. The script stops if one of them has no Keycloak id.
 5. **Images.** Every `config_images` URL found in a description is read
    from Firebase Storage, reworked by the same function the upload uses
    (section 4.7), stored under the same uuid, and replaced in the markdown
