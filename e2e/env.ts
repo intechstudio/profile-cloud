@@ -10,6 +10,8 @@ export const REPO_DIR = path.resolve(import.meta.dirname, "..");
 // Git-ignored: the built element, the users to delete, test results.
 export const WORK_DIR = path.join(REPO_DIR, "e2e", ".work");
 export const USERS_FILE = path.join(WORK_DIR, "users.txt");
+// Held by the running suite's server, so only one run at a time.
+export const LOCK_FILE = path.join(WORK_DIR, "lock");
 
 // Not 5200, which `npm run dev` uses.
 export const SERVER_PORT = 5210;
