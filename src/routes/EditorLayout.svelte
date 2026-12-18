@@ -314,8 +314,14 @@
     }
   }
 
+  // Selects the newest config when the selected one is no longer listed.
+  // The folder list comes again with every change in the folder and on
+  // Refresh, and must not move a selection that is still there.
   function selectLatestConfig() {
     if (configs.length == 0) return;
+    const nodeId = get(selected_node_id);
+    const selectedId = get(selected_config)?.id ?? nodeId?.split("#")[0];
+    if (configs.some((c) => c.id === selectedId)) return;
     configs.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime());
     selected_config.set(configs[0]);
     selected_node_id.set(configs[0].id);
