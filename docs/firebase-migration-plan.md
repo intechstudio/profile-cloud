@@ -645,6 +645,7 @@ signed out, which go up after the next sign-in.
 | Upload | Unchanged | Created or replaced; waits for the server and reports the result once, a failure while offline too, with no retry |
 | Upload of a file whose id is someone else's | Unchanged; a copy with a new id is written next to it | The copy is created as the user's own |
 | Import someone else's config | A new file with a new id | None, even while signed in, until Upload |
+| Create a copy of one's own config | A new file with a new id, as Import | None, even while signed in, until Upload |
 | Get the cloud version of one's own config | Written with the same id and the cloud copy's time; asks first if a file is already there | Unchanged |
 | Delete in the panel | Deleted for good, not moved to the system trash, as today | Soft deleted: hidden from every list, its link stops working, the row stays in the database |
 | Delete the file in the file system | Gone | Kept; the config shows as in the cloud only |
