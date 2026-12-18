@@ -4,7 +4,9 @@ Status: **plan, revised 2026-11-25 after the owner's review; ids and the
 handling of the local folder against the cloud decided on 2026-11-26
 (sections 4.2 and 4.9); images moved from R2 into Postgres on 2026-12-04
 (section 4.7); the remaining owner's choices answered on 2026-12-07
-(section 8). Nothing in this document is built.**
+(section 8); what an editor update and another account on the same
+computer do to local files decided on 2026-12-18 (sections 1, 4.2, 4.4,
+4.6, 4.8, 4.9, 4.11, 6 and 7). Nothing in this document is built.**
 
 Profile Cloud exists for two things: **sharing configs** and **backing them
 up**. The configs a user works with are files in the editor's
@@ -40,8 +42,10 @@ In short:
 - **No legacy support.** Concretely:
   - The API accepts Keycloak tokens only.
   - Every editor older than the release that ships with the cutover loses
-    Profile Cloud and shows a notice to update. Local configs keep working
-    in those editors.
+    Profile Cloud and shows a notice to update. The panel is where local
+    configs are listed, saved and loaded, so an older editor loses its local
+    configs too until it is updated. The files stay on disk untouched and
+    come back with the update (section 6, step 1).
   - The client has no switch between backends. The Firebase code is deleted
     in the same change that adds the API client.
   - Nothing forwards from the old `*.web.app` addresses, and the old
@@ -160,7 +164,8 @@ function in `src/lib/` does this, and it is used in three places:
   This is what keeps old links working, with no lookup table;
 - the client, for local files that still carry a `cloudId`. Such a file
   counts as having the computed id. The file itself gets that id and loses
-  `cloudId` the next time it is saved.
+  `cloudId` the next time the user saves it. The same save drops the old
+  `owner` and `localId` fields, which the client ignores.
 
 **Links** keep their form, `grid-editor://?config-link=<id>`. New links
 carry the UUID. Old links carry a Firestore id and still open, in the new
@@ -173,7 +178,7 @@ The cases:
 | A file is uploaded for the first time | A cloud copy is created with the file's id |
 | It is uploaded again | The cloud copy with that id is replaced |
 | A file is uploaded after its cloud copy was deleted | The cloud copy comes back under the same id, private |
-| A file is uploaded whose id belongs to someone else's cloud config (a file received from another user) | The server refuses. The client gives the file a new id and uploads it as the user's own |
+| A file is uploaded whose id belongs to someone else's cloud config (a file received from another user, or another account's file on the same computer) | The server refuses. The client writes a copy with a new id, as Import does, and uploads the copy. The original file stays as it was |
 | One's own cloud config is taken onto a second computer | The file gets the same id, so it lines up with the cloud copy |
 | Someone else's config is imported | A copy with a new id, not tied to the original. Imported twice, it gives two files |
 | A file with an old `cloudId`, after the cutover | Lines up with its migrated cloud copy through the computed id |
@@ -182,6 +187,13 @@ The cases:
 
 These rules are written as test cases that the client and the migration
 script share (task 1).
+
+**Never a new id on its own.** Decided on 2026-12-18. The client never
+changes the id of a file that already exists, with one exception the user
+causes: saving one of two files that share an id gives the saved one a new
+id (section 4.9). Import, and Upload of a file that is someone else's, write
+a copy with a new id instead. Nothing gives a file a new id automatically,
+so what happens to a file stays predictable.
 
 Later, not part of this migration: a public web page per config, such as
 `https://profile-cloud.intech.studio/c/<id>`, server-rendered, with the
@@ -328,8 +340,10 @@ session limits do not apply to them.
 The client still handles expiry. The editor refreshes a minute before the
 token runs out, and again when the computer wakes, and posts the new token.
 A request that still gets `401` waits for the next token from the editor and
-is retried once; if none comes, the client shows the signed-out state. This
-is tested while building, with the local Keycloak set to a one-minute token.
+is retried once, and only if that token is for the same user; if none
+comes, the client shows the signed-out state. A token for another user is a
+change of user (section 4.8). This is tested while building, with the
+local Keycloak set to a one-minute token.
 
 ### 4.5 API
 
@@ -365,8 +379,8 @@ time and not in the background.
 | Detail | a config is clicked, loaded onto a module, or taken into the local folder | everything: description, payload, files | `editor_configs`, one row |
 
 The client keeps every detail it has loaded in memory, by id and
-`updatedAt`. The list carries `updatedAt`, so the client knows when a kept
-detail is stale without asking.
+`updatedAt`, until the user changes (section 4.8). The list carries
+`updatedAt`, so the client knows when a kept detail is stale without asking.
 
 **The index table.** The list and search never touch `editor_configs`; they read
 `editor_config_index` (section 4.3), a narrow table holding the list fields and the
@@ -428,6 +442,9 @@ small:
 - With the list the server returns a `state`: a short value made from the
   number of configs the caller can see and the newest `updated_at` among
   them. Any create, edit, delete, publish or unpublish changes it.
+  `updated_at` is the start time of a save's transaction, not its commit
+  time, so the dot can miss an edit in a race of a few milliseconds.
+  Accepted on 2026-12-18.
 - The client asks `GET /configs/state` when the panel comes into view and
   once a minute while it is open. If the value differs, a dot appears on the
   Refresh button. Nothing reloads by itself.
@@ -435,8 +452,8 @@ small:
 The path from here, each step replacing one piece and none of them needed
 for the cutover:
 
-1. Refresh fetches only the rows changed since the last load, using
-   `updated_at`.
+1. Refresh fetches only the rows changed since the last load. That needs a
+   value in commit order, a sequence bumped on every write, not `updated_at`.
 2. The once-a-minute question becomes a pushed event.
 3. Changes are applied without pressing the button.
 
@@ -515,7 +532,9 @@ One module, `src/lib/api.ts`, is the only place that calls `fetch`. Its core
 is a single `execute()` function that adds the base URL, the headers and the
 current token, parses the answer, turns failures into one error type and
 does the `401` wait-and-retry. Each endpoint is a small typed function on
-top of it.
+top of it. The base URL is the host the element was loaded from. The element
+bundled into the editor is not loaded from the host, so it uses a build
+constant, the production host.
 
 These files lose their Firebase imports and call the module instead:
 `ConfigManager.ts`, `stores.ts` (signing in becomes "keep the token"),
@@ -539,6 +558,11 @@ Behaviour that changes:
   section 4.9. The merge by `cloudId` and newer `modifiedAt` in
   `ConfigManager.ts` is removed.
 - The list refreshes as in section 4.6.
+- **A change of user** clears what the client keeps of the previous one: the
+  list, the details and any check still running. It happens at sign-out, and
+  when the editor posts a token for another user with no sign-out in between.
+  Decided on 2026-12-18, so that one account never sees another's private
+  configs and no request mixes the two.
 - Configs load progressively (section 4.5): the list holds light entries, a
   click fetches the detail, the tree builds a profile's presets from
   `summary`, and searching cloud configs asks the server.
@@ -561,13 +585,18 @@ offline has to be solid, and the cloud is an extra on top of it.
 - Being signed in is the switch for backup. Signed out, nothing is sent to
   the cloud.
 - A file on one computer is never changed because of what happened on
-  another.
+  another, nor because of who is signed in. Decided on 2026-12-18: a file
+  changes only through the user's own edit, rename, overwrite or delete, or
+  through "get the cloud version" after confirming.
 
 **Where a config is.** A config is a file on this computer, a cloud copy, or
 both. The two indicators on a list item show exactly that, one for the
 computer and one for the cloud. They no longer say which side is newer: the
 states "local", "cloud" and "synced" go away. Both indicators lit is the
 normal look of a backed-up config, since uploading never removes the file.
+The cloud indicator lights only for the signed-in user's own cloud copy;
+someone else's public config with the same id does not count (decided on
+2026-12-18).
 
 **What gives a config a cloud copy**
 
@@ -589,7 +618,8 @@ signed out, which go up after the next sign-in.
 - Uploads go one at a time, and each stores the file's time with the cloud
   copy.
 - A failed upload interrupts nothing and is tried again at the next check.
-  It shows as one of the editor's log messages.
+  It shows as one of the editor's log messages. A `409` (the id is someone
+  else's) is a failed upload and nothing more.
 - Backup only uploads. It never changes or deletes a local file, and it
   never deletes in the cloud.
 - A soft-deleted cloud copy does not count as a cloud copy. A file left on
@@ -604,7 +634,8 @@ signed out, which go up after the next sign-in.
 | Edit, rename, overwrite from a module | Written | Follows by the rule above |
 | Edit one's own config that is only in the cloud | None | Changed directly, as today |
 | Upload | Unchanged | Created or replaced; waits for the server and reports the result |
-| Import someone else's config | A new file with a new id | Unchanged |
+| Upload of a file whose id is someone else's | Unchanged; a copy with a new id is written next to it | The copy is created as the user's own |
+| Import someone else's config | A new file with a new id | None, even while signed in, until Upload |
 | Get the cloud version of one's own config | Written with the same id and the cloud copy's time; asks first if a file is already there | Unchanged |
 | Delete in the panel | Deleted for good, not moved to the system trash, as today | Soft deleted: hidden from every list, its link stops working, the row stays in the database |
 | Delete the file in the file system | Gone | Kept; the config shows as in the cloud only |
@@ -634,8 +665,12 @@ and neither computer's file is touched.
 - A file the element cannot use, for example one without an id, is skipped
   and named in a message, and the others load. Today one such file makes the
   whole local list fail.
-- Two files with the same id give an error in the log that names both. One
-  of them is shown, as today.
+- Two files with the same id (a file duplicated in Finder) give an error in
+  the log that names both. One of them is shown, as today. Decided on
+  2026-12-18: backup skips that id while more than one file holds it. When
+  the user saves one of them from the editor, that one gets a new id and
+  becomes its own config; the other keeps the id and its cloud copy. Nothing
+  renames or re-ids a file on its own.
 
 **First start after the cutover.** A file's modified time is always a moment
 later than the timestamp stored inside it, which is what the migrated cloud
@@ -671,6 +706,12 @@ grid-editor, in the release that ships with the cutover:
   API-backed build.
 - The move is mentioned in the release notes, which the editor's update
   prompt shows. Older editors are told by the notice of section 6, step 1.
+- What the end-to-end suite needs (task 7): a user data folder of its own
+  per run (`--user-data-dir`, or a variable that sets the path if that flag
+  does not move the settings, the session and the single-instance lock),
+  the test hook `window.__gridTest` in the desktop build behind a test flag,
+  and, only if a `--require` module cannot be loaded, a switch that blocks
+  sign-in at start.
 
 Website: `api/grid-configs` calls `GET /v1/configs?owner=<username>` on the
 new host instead of the Function. The hardcoded uid and the two env values
@@ -689,7 +730,10 @@ There is no hosted dev or nightly environment and there are no pull-request
 previews. Migrations run when the server starts, so a push to `main` that
 changes the schema migrates production on restart. A push to `main` is also
 live in every editor at once, because editors load the element at run time;
-testing against a real editor locally is the guard.
+the end-to-end suite against a real editor locally is the guard (task 7).
+
+The hosted Postgres needs the `en_US.utf8` locale, as the local image has,
+so that search folds case as `Filter.ts` does.
 
 Files, named as in the auth repo:
 
@@ -788,7 +832,10 @@ Then, with no time pressure between the steps:
 1. **Close Firebase to customers.** Publish Firestore and Storage rules
    that deny everything. Admin scripts still read. Deploy one last build to
    the two `*.web.app` hosts that only shows a notice in the panel: Profile
-   Cloud has moved, update Grid Editor to use it again.
+   Cloud has moved, update Grid Editor to use it again. Confirmed on
+   2026-12-18: the build is the notice only. An older editor then has no
+   panel, so it cannot list, save or load local configs until it is
+   updated. The files stay on disk untouched and come back with the update.
 
    Why the notice: an installed editor loads the panel from `*.web.app`
    every time it starts. Once the rules deny everything, that panel keeps
@@ -841,16 +888,17 @@ estimates; the table gives the order and what can run side by side.
 | 2 | Server foundation | 1 | |
 | 3 | API | 2 | 4, 8 |
 | 4 | Images in Postgres | 2 | 3, 8 |
-| 5 | Client on the API | 3, 4 | 7, 8 |
-| 6 | Local folder and backup | 5 | 7 |
-| 7 | Migration script | 2, 4 | 5, 6, 8 |
-| 8 | Hosting | 2 | 3, 4, 5, 7 |
-| 9 | Editor release and website | 5, 6 | 10 |
-| 10 | Rehearsal on production data | 5, 7, 8 | 9 |
-| 11 | Cutover | 9, 10 | |
-| 12 | Clean-up | 11 | |
+| 5 | Client on the API | 3, 4 | 8, 9 |
+| 6 | Local folder and backup | 5 | 7, 8 |
+| 7 | End-to-end suite | 5 | 6, 8, 9 |
+| 8 | Migration script | 2, 4 | 5, 6, 7, 9 |
+| 9 | Hosting | 2 | 3, 4, 5, 7, 8 |
+| 10 | Editor release and website | 5, 6 | 7, 11 |
+| 11 | Rehearsal on production data | 5, 8, 9 | 10 |
+| 12 | Cutover | 10, 11 | |
+| 13 | Clean-up | 12 | |
 
-Tasks 10 and 11 are done together with the owner: runs against production,
+Tasks 11 and 12 are done together with the owner: runs against production,
 and the release.
 
 **1. Id and backup rules as test cases.** The decisions are made (sections
@@ -913,60 +961,64 @@ and a `$` block name both in a cloud config and in a local file;
 
 **6. Local folder and backup.** Section 4.9, in the element and in
 grid-editor. In the element: the two indicators with their new meaning, the
-upload rule and when it is checked, Upload, import and "get the cloud
-version", the soft delete, skipping a file it cannot use, the log error for
-two files with one id, and cloud-only mode. In grid-editor: the file's
+upload rule and when it is checked, Upload (a copy with a new id for a file
+that is someone else's), import and "get the cloud version", the soft
+delete, skipping a file it cannot use, the log error and the backup skip
+for two files with one id, and cloud-only mode. In grid-editor: the file's
 modified time in the local list, setting that time on a file written from
 the cloud version, re-reading the folder on request, and the file-system
 field.
-*Done when,* in the desktop editor:
-- a file added, changed and removed in the folder shows in the list without
-  a restart, and Refresh picks up a change as well;
-- with no network, a config is saved, renamed, deleted and loaded onto a
-  module without waiting;
-- a file with a cloud copy that is edited by hand is uploaded while signed
-  in, and is not while signed out; after signing in again it is;
-- a file put into the folder by hand is not uploaded until Upload is
-  pressed;
-- an older copy of a config on a second computer is neither uploaded nor
-  changed;
-- deleting in the panel removes the file and hides the cloud copy, and
-  deleting the file in the file system leaves the cloud copy;
-- a file without an id is skipped and named while the others load;
-- a file that had a cloud copy before the migration shows both indicators;
+*Done when* these scenarios of the end-to-end suite pass
+(`docs/e2e-test-plan.md`): the folder alone with no internet, backup while
+signed in, another account cannot change local files, and files from before
+the cutover. Until scenarios of their own cover them, checked by hand in
+the desktop editor: an older copy of a config on a second computer is
+neither uploaded nor changed; and the web editor shows cloud-only mode.
 
-and the web editor shows cloud-only mode.
+**7. End-to-end suite.** Decided on 2026-12-18. `docs/e2e-test-plan.md`: a
+Playwright suite in this repo under `e2e/`, run with `npm run e2e`. It
+drives the desktop editor (`_electron.launch()` on a grid-editor checkout
+named by `GRID_EDITOR_DIR`) and the web editor against the built server, a
+test database on the compose Postgres and the local Keycloak, signs in
+through Keycloak's real form, and manages configs on virtual modules. A
+test reads the folder, the test database and the requests, and finds the
+panel's parts by `data-testid` attributes, which this task adds to the
+element. The grid-editor changes it needs are part of task 10.
+*Done when,* run locally, the first four scenarios pass: the folder alone
+with no internet, backup while signed in, another account cannot change
+local files, and files from before the cutover. The other four follow in
+the order of the e2e plan.
 
-**7. Migration script.** Section 5, with the mapping, merge, left-out
+**8. Migration script.** Section 5, with the mapping, merge, left-out
 account and id rules as unit tests on made-up accounts, like the link plan's
 tests.
 *Done when:* a dry run prints every count in section 9, and a committed run
 into a local database passes its own verify step.
 
-**8. Hosting.** Coolify: the Postgres resource with its backup and one tried
+**9. Hosting.** Coolify: the Postgres resource with its backup and one tried
 restore, the application from `docker-compose.hosted.yml`, env, domain,
 health check, deploy on push; monitoring; the runbook.
 *Done when:* the production host serves page, element and API from the
 branch against an empty database, and a restored backup serves the same
 data.
 
-**9. Editor release and website.** The changes of section 4.10, as pull
+**10. Editor release and website.** The changes of section 4.10, as pull
 requests that stay unmerged until the cutover.
 *Done when:* an editor built from the branch works against the production
 host, including an install that had the old URL saved, and the website's
 list renders from the new API.
 
-**10. Rehearsal on production data.** Run the script against production into
+**11. Rehearsal on production data.** Run the script against production into
 the production database (reads only on the Firebase side; approved for each
 run), look at the reports, decide the open cases, repeat after fixes.
 *Done when:* two runs in a row need no change to the script, and real
 accounts have been checked.
 
-**11. Cutover.** Write `docs/runbooks/cutover.md` from section 6 with the
+**12. Cutover.** Write `docs/runbooks/cutover.md` from section 6 with the
 exact commands, then run it.
 *Done when:* the confirm step passes on production.
 
-**12. Clean-up.** README rewritten for the new setup; the auth documents
+**13. Clean-up.** README rewritten for the new setup; the auth documents
 updated to say Profile Cloud no longer uses Firebase; the list of what the
 owner deletes, handed over.
 *Done when:* the docs describe only what runs.
@@ -987,8 +1039,9 @@ Settled on 2026-11-26:
 - Half-finished edits reaching a public config through backup are accepted
   as a minor annoyance.
 - Left out on purpose: a content hash, a "differs" mark, a separate backup
-  switch, safer file writes in the editor, new ids for duplicate files, and
-  loading the offline element automatically (grid-editor issue #1693).
+  switch, safer file writes in the editor, new ids given to duplicate files
+  automatically, and loading the offline element automatically (grid-editor
+  issue #1693).
 
 Settled on 2026-12-04:
 
@@ -1016,6 +1069,20 @@ Settled on 2026-12-07:
 - Older editors get the notice from a last deploy to `*.web.app`, next to
   the update prompt and the release notes (section 6, step 1, which also
   says why it matters).
+
+Settled on 2026-12-18, after tracing editor updates against the code
+(`docs/editor-upgrade-scenarios.md`):
+
+- A file becomes its own config with its own id only when the user makes a
+  change on purpose, never automatically. Another account on the same
+  computer cannot change a local file (sections 4.2, 4.8 and 4.9).
+- Older editors get the notice only. They lose their local configs in the
+  panel until they update; the files are untouched (sections 1 and 6).
+- Backup skips an id that two files hold; saving one of them in the editor
+  gives it a new id (section 4.9).
+- The cloud indicator counts only the user's own cloud copy; import no
+  longer makes a cloud copy (section 4.9).
+- An end-to-end suite in this repo replaces most hand checks (task 7).
 
 Nothing is open.
 
@@ -1060,8 +1127,9 @@ All are reads. Each run needs the owner's approval.
 - **Every file with a cloud copy is uploaded once on the first start after
   the cutover** (section 4.9). The content is the same and the files are
   small, but it is a burst of requests on release day.
-- **Every desktop user has to update.** The notice says so, the web editor
-  needs nothing, and local configs are unaffected.
+- **Every desktop user has to update.** The notice says so and the web
+  editor needs nothing. Until then an older editor cannot list, save or load
+  its local configs, though the files are untouched.
 - **About 20 accounts and their configs are not migrated.** Their public
   configs and links disappear. The dry run shows exactly what, before the
   real run, and Firebase keeps a readable copy until the projects are

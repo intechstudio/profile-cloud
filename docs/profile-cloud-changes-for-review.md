@@ -1,7 +1,7 @@
 # Profile Cloud after the move off Firebase: what changes for users
 
-Status: **a plan, written on 2026-11-26 and updated on 2026-12-07. Nothing
-here is built yet.** This
+Status: **a plan, written on 2026-11-26 and updated on 2026-12-07 and
+2026-12-18. Nothing here is built yet.** This
 sheet is for review. The full technical plan is
 `docs/firebase-migration-plan.md`.
 
@@ -23,7 +23,6 @@ configs back on another computer.
   saving it as a file.
 - Saving configs as files in the `grid-userdata/configs` folder.
 - Uploading a config, making it public or private, copying its link.
-- Importing someone else's config as your own copy.
 - Usernames, descriptions and the images in them.
 - Search: part of a name, type, folder or description, and `$` with part
   of an action block name.
@@ -35,7 +34,8 @@ configs back on another computer.
 
 | Area | Today | After |
 |---|---|---|
-| The two small indicators on a config | They mix two things: where the config is, and which side is newer | They only say where the config is: on this computer, in the cloud, or both. Both lit is the normal look of a backed-up config |
+| The two small indicators on a config | They mix two things: where the config is, and which side is newer | They only say where the config is: on this computer, in your cloud, or both. Someone else's config with the same id does not light the cloud one. Both lit is the normal look of a backed-up config |
+| Importing someone else's config | Your own copy as a file, and while signed in also in the cloud | Your own copy as a file only. Press Upload to put it in the cloud |
 | Backup while signed in | A config's cloud copy is updated when you edit it in the editor | Same, and it now also catches files changed outside the editor, by hand or by a tool |
 | Edits made while signed out | Stay on the computer until you press Upload | Go up by themselves after you sign in again |
 | Deleting in the panel | The file and the cloud copy are removed for good | The file is removed for good, as today. The cloud copy is hidden and its link stops working, but it stays in our database |
@@ -61,14 +61,24 @@ configs back on another computer.
   never changed because of the other.
 - **Getting your configs on a new computer:** sign in, and bring the ones
   you want into the folder.
+- **Signing in with another account never changes the files on the
+  computer.** Pressing Upload on a config that belongs to someone else
+  saves a copy of it as a new file and puts the copy in your cloud; the
+  original file stays as it was.
+- **A config file duplicated in the file system** (for example copied in
+  Finder) is not backed up while both copies exist. Saving one of them in
+  the editor makes it a config of its own; the other keeps the cloud copy.
+  Nothing renames or splits a file by itself.
 
 ## What to expect at the release
 
 - **Profile Cloud will be unavailable for a while,** possibly hours, while
   the data is moved. Configs on the computer keep working during that time.
-- **Every desktop user has to update Grid Editor.** Older editors lose
-  Profile Cloud and show a notice to update. Their local configs keep
-  working.
+- **Every desktop user has to update Grid Editor.** Older editors lose the
+  Profile Cloud panel and show a notice to update. The panel is where local
+  configs are listed, saved and loaded, so those are gone from an older
+  editor too until it is updated. The files stay on the computer untouched
+  and come back with the update.
 - **Old config links keep working** in the new editor.
 - **The old web addresses (`profile-cloud.web.app`) stop working.** The new
   address is `profile-cloud.intech.studio`.

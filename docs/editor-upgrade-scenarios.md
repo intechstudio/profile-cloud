@@ -1,6 +1,7 @@
 # What happens to a customer's configs when they update the editor
 
-Status: **for review, 2026-12-18.** This document traces the plan
+Status: **for review, 2026-12-18; the gaps were decided the same day and
+are in the plan.** This document traces the plan
 (`docs/firebase-migration-plan.md`, sections 4.2, 4.9, 4.10 and 6) against
 the code. It does not change the plan. The code it cites is grid-editor
 v1.8.1 (`544547cac`, the tip of `stable`) and this repo at `d8ea21a`.
@@ -192,26 +193,36 @@ confirming. None of these depends on who is signed in.
   call removed and the notice on top. It still answers
   `profileCloudMounted`, so the editor does not offer Load Offline. List,
   save, rename, delete and load onto a module keep working.
+  *Decided:* notice only; the plan now says that older editors lose local
+  configs in the panel until they update, and the files stay untouched.
 - **Upload of a file whose id is someone else's rewrites the file.**
   *Proposal:* the rule above. Upload makes and uploads a copy, and the
   original is not touched.
+  *Decided:* adopted as proposed (plan, sections 4.2 and 4.9).
 - **`409` in backup, `401` retries across accounts, and stale state after
   a change of account.** *Proposal:* the two sentences above.
+  *Decided:* adopted as proposed (plan, sections 4.4, 4.8 and 4.9).
 - **Two files with one id.** The plan shows one and logs both, but does
   not say what backup does. *Proposal:* backup skips an id that more than
   one file holds until only one is left. The log error already names
   both files.
+  *Decided:* adopted, and saving one of them from the editor gives it a new
+  id; the other keeps the id and its cloud copy (plan, section 4.9).
 - **The cloud indicator for a copy that is not the user's.** A public
   config of someone else with the file's id lights the indicator, which
   reads as "backed up". *Proposal:* the cloud indicator lights only for
   the signed-in user's own copy.
+  *Decided:* adopted as proposed (plan, section 4.9).
 - **The bundled element's API address.** The plan's `api.ts` "adds the
   base URL" without saying where the URL comes from. *Proposal:* a build
   constant, the production host, used when the element is not served
   from the host.
+  *Decided:* adopted as proposed (plan, section 4.8).
 - **`owner` and `localId` in files.** The plan is silent, and `owner`
   holds an old Firebase uid. *Proposal:* the client ignores both and
   drops them at the next save, like `cloudId`.
+  *Decided:* adopted as proposed (plan, section 4.2).
 - **The review sheet says import stays the same.** It changes: an import
   while signed in no longer makes a cloud copy. *Proposal:* add a row to
   `docs/profile-cloud-changes-for-review.md`.
+  *Decided:* the row is added.
