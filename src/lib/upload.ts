@@ -2,16 +2,17 @@ import { localConfigId } from "./configId.ts";
 
 // Times are milliseconds since the epoch.
 export type LocalFile = { id: string; cloudId?: string; modifiedAt: number };
+// A cloud copy from the list, which never carries a soft-deleted one: a
+// deleted copy does not count, and its file waits for Upload.
 export type CloudCopy = {
   id: string;
   ownerId: string;
   modifiedAt: number;
-  deletedAt?: number | null;
 };
 
 // Whether backup uploads this file now. Only a file with a cloud copy of the
-// signed-in user's own, not deleted, is kept up to date; any other file waits
-// for the user to press Upload.
+// signed-in user's own is kept up to date; any other file waits for the user
+// to press Upload.
 export function shouldUpload(
   file: LocalFile,
   cloudCopies: CloudCopy[],
@@ -19,9 +20,7 @@ export function shouldUpload(
 ) {
   if (!userId) return false;
   const id = localConfigId(file);
-  const copy = cloudCopies.find(
-    (c) => c.id === id && c.ownerId === userId && !c.deletedAt,
-  );
+  const copy = cloudCopies.find((c) => c.id === id && c.ownerId === userId);
   if (!copy) return false;
   // The cloud copy keeps whole milliseconds. A file time with a fraction
   // of a millisecond would otherwise look newer than its own upload forever.
