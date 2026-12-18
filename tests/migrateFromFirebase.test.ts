@@ -90,7 +90,9 @@ test("a dry run writes nothing; a committed run copies everything into an empty 
   const plan = planMigration(
     source.data,
     JSON.parse(readFileSync("tests/fixtures/firebase/uid-map.json", "utf8")),
-    featuredUids(JSON.parse(readFileSync("Configuration.json", "utf8"))),
+    featuredUids(
+      JSON.parse(readFileSync("scripts/featured-uids.json", "utf8")),
+    ),
     await reworkReferenced(source),
     { provider: "oidc.keycloak", legacyProvider: "oidc.is-auth", imageBase },
   );

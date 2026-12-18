@@ -59,8 +59,11 @@ if (db) {
 }
 
 const uidMap = readMap(args["uid-map"]);
+// The owners of the recommended and workflow configs, by Firebase uid. The
+// client used to hold them in Configuration.json; now only the migration
+// needs them, to set the featured column.
 const featured = featuredUids(
-  JSON.parse(readFileSync("Configuration.json", "utf8")),
+  JSON.parse(readFileSync("scripts/featured-uids.json", "utf8")),
 );
 const source = args.from
   ? await readFromDir(args.from)

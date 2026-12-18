@@ -97,7 +97,7 @@ export async function reworkImage(
   };
 }
 
-// The migration script passes the id the image had in Firebase, and its
+// The migration script passes the id the image had before the move, and its
 // transaction as db.
 export async function putImage(
   db: Pick<Database, "insert">,

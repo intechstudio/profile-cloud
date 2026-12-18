@@ -21,7 +21,7 @@ import {
 const dir = "tests/fixtures/firebase";
 const imageBase = "https://profile-cloud.intech.studio/v1/images";
 const featured = featuredUids(
-  JSON.parse(readFileSync("Configuration.json", "utf8")),
+  JSON.parse(readFileSync("scripts/featured-uids.json", "utf8")),
 );
 let source: Source;
 let reworked: Awaited<ReturnType<typeof reworkReferenced>>;
@@ -117,7 +117,7 @@ test("configs get the id computed from their Firestore id, the old types are fix
   assert.deepEqual(plan.configsReport.accessNotOwner, ["Mt7rD3hXw5YjKp9BnC2f"]);
 });
 
-test("the five uids of Configuration.json are featured, and one that does not map stops the run", () => {
+test("the five featured uids are featured, and one that does not map stops the run", () => {
   assert.equal(plan.featured.length, 5);
   assert.ok(plan.featured.every((f) => f.user));
   assert.equal(
