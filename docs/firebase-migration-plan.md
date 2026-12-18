@@ -663,6 +663,33 @@ and neither computer's file is touched.
   to the `profileCloudMounted` message. Without access (the web editor) the
   element is cloud-only: it says so, and it hides what needs a file.
 
+**The messages between the editor and the element.** Built on the
+grid-editor branch `feat/profile-cloud-api`, which ships with the cutover.
+Times are milliseconds since the epoch, as in
+`src/lib/upload.ts`. A missing field means the editor does not provide it:
+an editor from before this change.
+
+- `profileCloudMounted`: the answer is
+  `{ ok: true, data: "<editor version>", fileAccess: boolean }`.
+  `fileAccess` sits next to `data`, so an element that reads only the version
+  is unaffected. It is `false` in the web editor. Missing, the editor is an
+  older one: it sends no file times and does not know `refreshLocalConfigs`.
+- `localConfigs`: each entry of `configs` is the file's JSON with `fileName`
+  and now `fileModifiedAt`, the file's modified time. It can carry a fraction
+  of a millisecond; `shouldUpload` rounds it down.
+- `configImportCommunication`: the config to write, as today. To write the
+  cloud version of a config, the element adds `setFileModifiedAt`, the cloud
+  copy's `modifiedAt`, and the file gets that time. Without it the file gets
+  the time of the write, also when the config still carries the
+  `fileModifiedAt` of the list, which is the case for an ordinary edit.
+  Neither field is written into the file. A `setFileModifiedAt` that is not
+  a number is refused and nothing is written. An older editor writes the
+  field into the file and leaves the time of the write.
+- `refreshLocalConfigs` (new, no data): the editor reads the folder again,
+  sends a fresh `localConfigs` message and then answers `{ ok: true }`.
+  Without file access it answers `ok: false`. An older editor never answers
+  it, so the element sends it only when `fileAccess` is `true`.
+
 **Files that cause trouble**
 
 - A file the element cannot use, for example one without an id, is skipped
