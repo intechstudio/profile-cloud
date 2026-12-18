@@ -1,8 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   import type { Config } from "../lib/schemas";
-  import { doc, getDoc } from "firebase/firestore";
-  import { userCollection } from "../lib/collections";
   import ConfigDescription from "./ConfigDescription.svelte";
   import DataInput from "../lib/components/DataInput.svelte";
 
@@ -21,26 +19,8 @@
   export let data: Config | undefined;
   export let emptyStateMessage: string = "No configuration is selected";
 
-  let configOwner: string = "";
-
-  function handleSelectedConfigChange(config: Config) {
-    if (config.owner) {
-      const userRef = doc(userCollection, data?.owner);
-      getDoc(userRef)
-        .then((res) => res.data()?.username)
-        .then((username) => {
-          if (username) {
-            configOwner = "@" + username;
-          }
-        });
-    } else {
-      configOwner = "";
-    }
-  }
-
-  $: if (typeof data !== "undefined") {
-    handleSelectedConfigChange(data);
-  }
+  // The list and the detail carry the owner's username.
+  $: configOwner = data?.ownerName ? "@" + data.ownerName : "";
 
   function handleDescriptionChange(e: CustomEvent<string>) {
     const value = e.detail;
@@ -64,27 +44,34 @@
       </div>
 
       {#if data.isEditable}
-        <IconButton
-          iconPath="deleteIcon"
-          tooltipText="Delete"
-          tooltipExtendedText={`Delete '${data.name}'?`}
-          tooltipButtons={[
-            { label: "Cancel", handler: undefined },
-            { label: "Confirm", handler: () => dispatchEvent("delete-config") },
-          ]}
-        />
-        <IconButton
-          iconPath="overwrite_profile"
-          tooltipText="Overwrite"
-          tooltipExtendedText={`Overwrite '${data.name}'?`}
-          tooltipButtons={[
-            { label: "Cancel", handler: undefined },
-            {
-              label: "Confirm",
-              handler: () => dispatchEvent("overwrite-profile"),
-            },
-          ]}
-        />
+        <span class="testid" data-testid="action-delete">
+          <IconButton
+            iconPath="deleteIcon"
+            tooltipText="Delete"
+            tooltipExtendedText={`Delete '${data.name}'?`}
+            tooltipButtons={[
+              { label: "Cancel", handler: undefined },
+              {
+                label: "Confirm",
+                handler: () => dispatchEvent("delete-config"),
+              },
+            ]}
+          />
+        </span>
+        <span class="testid" data-testid="action-overwrite">
+          <IconButton
+            iconPath="overwrite_profile"
+            tooltipText="Overwrite"
+            tooltipExtendedText={`Overwrite '${data.name}'?`}
+            tooltipButtons={[
+              { label: "Cancel", handler: undefined },
+              {
+                label: "Confirm",
+                handler: () => dispatchEvent("overwrite-profile"),
+              },
+            ]}
+          />
+        </span>
       {/if}
       <slot name="link-button" />
       <slot name="sync-config-button" />
@@ -178,9 +165,10 @@
       {/if}
     </BlockColumn>
     <div style="color: var(--foreground-muted)" class="description-container">
+      <!-- A light config's description is not loaded yet: not editable. -->
       <ConfigDescription
         value={data.description}
-        disabled={!data.isEditable}
+        disabled={!data.isEditable || !!data.light}
         on:change={handleDescriptionChange}
       />
     </div>
@@ -195,6 +183,11 @@
 </div>
 
 <style>
+  /* Wraps a uikit button that cannot carry a data-testid itself. */
+  .testid {
+    display: contents;
+  }
+
   .card-container {
     display: flex;
     flex-direction: column;
