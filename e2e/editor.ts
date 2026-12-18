@@ -67,6 +67,8 @@ export class Editor {
         HOOK,
         GRID_EDITOR_DIR,
         `--user-data-dir=${options.userDataDir}`,
+        // window.__gridTest, in editors that have it; others ignore the flag.
+        "--grid-test-hooks",
       ],
       env: { ...process.env, E2E_GRID_EDITOR_DIR: GRID_EDITOR_DIR },
     });

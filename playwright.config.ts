@@ -8,6 +8,8 @@ import { SERVER_URL, WORK_DIR } from "./e2e/env.ts";
 
 export default defineConfig({
   testDir: "e2e",
+  // Builds, results and the report.
+  testIgnore: "**/.work/**",
   outputDir: path.join(WORK_DIR, "results"),
   // One editor window at a time.
   workers: 1,

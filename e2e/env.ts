@@ -26,7 +26,10 @@ export const AUTH_DIR =
   process.env.AUTH_DIR ?? path.join(os.homedir(), "Documents/Code/auth");
 export const ISSUER = "http://localhost:3001/realms/intechstudio";
 
-// Built once with `npm run s:build` in that checkout.
+// Built once with `npm run s:build` in that checkout. The default is the
+// worktree of grid-editor's feat/profile-cloud-api, which has what the
+// scenarios need from the editor; ~/Documents/Code/grid-editor once that
+// branch is merged.
 export const GRID_EDITOR_DIR =
   process.env.GRID_EDITOR_DIR ??
-  path.join(os.homedir(), "Documents/Code/grid-editor");
+  path.join(os.homedir(), "Documents/Code/grid-editor-profile-cloud");
