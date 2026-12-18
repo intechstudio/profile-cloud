@@ -7,7 +7,8 @@
 // profile-cloud-prod, the name the editor gives any address it does not know,
 // and it reports "development", so the editor signs in at the local Keycloak.
 //
-// E2E_SKIP_BUILD=1 reuses the last build.
+// E2E_SKIP_BUILD=1 reuses the last build. Any other value, 0 included,
+// builds.
 //
 // One run at a time: a second run would drop this run's database, build into
 // the same folders and delete this run's users. The lock names this process,
@@ -42,7 +43,7 @@ await client.query(`drop database if exists ${DATABASE} with (force)`);
 await client.query(`create database ${DATABASE}`);
 await client.end();
 
-if (!process.env.E2E_SKIP_BUILD) {
+if (process.env.E2E_SKIP_BUILD !== "1") {
   const env = { ...process.env, PUBLIC_APP_ENV: "development" };
   // Output only when a build fails: the element's build also tries to tell a
   // developer's editor on port 9000, and says so when none listens.
