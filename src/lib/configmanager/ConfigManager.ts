@@ -190,6 +190,9 @@ export function createConfigManager(observer: {
       listState.set(list.state);
       latestState.set(list.state);
       configsUpdated();
+      // The hits of an active search were found in the old list: a config
+      // that is new, or renamed to match, would stay hidden.
+      if (lastSearch) searchCloud(lastSearch);
     } catch (e) {
       if (e instanceof ApiError && e.cancelled) return;
       console.warn("The cloud list could not be loaded.", e);
@@ -459,8 +462,8 @@ export function createConfigManager(observer: {
     latestState.set(undefined);
     cloudHits.set(undefined);
     configsUpdated();
+    // Searches again once the list is loaded.
     reload();
-    if (lastSearch) searchCloud(lastSearch);
   });
 
   const localConfigsChangeListener = () => configsUpdated();
