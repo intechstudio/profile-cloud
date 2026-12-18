@@ -102,6 +102,27 @@ test("another account signed in on the same computer cannot change A's files", a
       .toEqual({ computer: true, cloud: true });
   });
 
+  const aPublicEdited = "A public, edited signed out";
+
+  await test.step("A signs out and edits the public config by hand, so its file is newer than its copy", async () => {
+    await editor.signOut();
+    const file = (await readConfigs(folder)).find((f) => f.id === ids.public)!;
+    await writeConfigFile(folder, file.path, {
+      ...file.json,
+      name: aPublicEdited,
+    });
+    await panel.expandAll();
+    await expect(panel.item(ids.public)).toContainText(aPublicEdited);
+    // Due for upload, and B's list holds its copy, as it holds every public
+    // one: a backup that ignored the owner would send it as B.
+    const edited = (await readConfigs(folder)).find(
+      (f) => f.id === ids.public,
+    )!;
+    expect(fileTime(edited)).toBeGreaterThan(
+      (await db.config(ids.public))!.modifiedAt.getTime(),
+    );
+  });
+
   // What must not change from here on.
   const aFiles = await snapshotFolder(configsDir(folder));
   const aFileIds = new Set(
@@ -110,7 +131,7 @@ test("another account signed in on the same computer cannot change A's files", a
       configId(String(f.json?.cloudId || f.id)),
     ]),
   );
-  const aRows = await db.configsOf(a.id);
+  let aRows = await db.configsOf(a.id);
   const bCloud = presetFile({ name: "B cloud" });
 
   // PUTs of A's ids since a request index. Backup uploads only the user's own
@@ -135,7 +156,7 @@ test("another account signed in on the same computer cannot change A's files", a
     }
   };
 
-  await test.step("A signs out and B signs in", async () => {
+  await test.step("B signs in", async () => {
     await db.insertMigratedConfig({
       id: bCloud.id,
       ownerId: b.id,
@@ -145,7 +166,6 @@ test("another account signed in on the same computer cannot change A's files", a
       payload: bCloud.configs,
       modifiedAt: new Date(Date.now() - 3600 * 1000),
     });
-    await editor.signOut();
     fromB = editor.apiRequests.length;
     await editor.signIn(b, browser);
     await expect(panel.signedInAs).toContainText(bName);
@@ -183,9 +203,19 @@ test("another account signed in on the same computer cannot change A's files", a
     await expect.poll(() => fileId("B cloud")).toBe(bCloud.id);
   });
 
+  await test.step("while B was signed in, A's rows stayed as they were", async () => {
+    expect(await db.configsOf(a.id)).toEqual(aRows);
+  });
+
   await test.step("A signs in over B's session, then B over A's with A's private cloud-only config open", async () => {
     await editor.signIn(a, browser, { overSession: true });
     await expect(panel.signedInAs).toContainText(aName);
+    // A's own backup sends the edit A made signed out; from B's sign-in on,
+    // A's rows stay as they are now.
+    await expect
+      .poll(async () => (await db.config(ids.public))?.name)
+      .toBe(aPublicEdited);
+    aRows = await db.configsOf(a.id);
     await expect.poll(() => panel.listed(ids.cloudOnly)).toBe(true);
     await panel.select(ids.cloudOnly);
     await expect(panel.detailName).toHaveValue("A cloud only");
