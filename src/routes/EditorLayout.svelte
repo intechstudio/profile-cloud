@@ -450,6 +450,12 @@
   }
 
   function handleOpenconfigurationSave() {
+    // Without a folder a new config is saved to the cloud, which needs the
+    // user signed in: "+" opens the sign-in, as Upload does.
+    if ($fileAccess === false && !$userAccountService.account) {
+      loginToProfileCloud();
+      return;
+    }
     provideSelectedConfigForEditor(undefined);
     configurationSaveVisible = true;
   }
