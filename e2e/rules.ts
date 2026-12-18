@@ -2,8 +2,9 @@
 // client does not follow yet. The scenarios are written against the plan; a
 // step that checks one of these rules is skipped while the rule is listed
 // here, with the rule in its annotation. Once a rule is built, remove it from
-// NOT_BUILT and its steps run. E2E_ALL_RULES=1 runs every step, to see which
-// rules already hold.
+// NOT_BUILT and its steps run. To try rules before that, name them:
+// E2E_RULES=backupByFileTime,duplicateIds runs their steps too, and
+// E2E_RULES=all runs every step.
 
 import type { TestStepInfo } from "@playwright/test";
 
@@ -33,10 +34,10 @@ export const NOT_BUILT = new Set<Rule>([
   "clearOnUserChange",
 ]);
 
+const tried = new Set((process.env.E2E_RULES ?? "").split(","));
+
 // At the top of a step that checks a rule not built yet.
 export function waitsFor(step: TestStepInfo, rule: Rule) {
-  step.skip(
-    NOT_BUILT.has(rule) && !process.env.E2E_ALL_RULES,
-    `waits for the rule: ${RULES[rule]}`,
-  );
+  const on = !NOT_BUILT.has(rule) || tried.has("all") || tried.has(rule);
+  step.skip(!on, `waits for the rule: ${RULES[rule]}`);
 }

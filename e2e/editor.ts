@@ -124,13 +124,34 @@ export class Editor {
     return this.app.evaluate(({ app }) => app.getPath("userData"));
   }
 
+  // The id of the user the editor is signed in as: the ID token's subject.
+  async signedInUser(): Promise<string | undefined> {
+    const state = await this.authState();
+    if (state?.event !== "login") return undefined;
+    const payload = state.idToken.split(".")[1];
+    return JSON.parse(Buffer.from(payload, "base64url").toString()).sub;
+  }
+
   // Signs in through the panel as a user would: the panel's button, then
   // Keycloak's form in a browser of its own, then back to the editor's
-  // loopback listener.
-  async signIn(user: TestUser, browser: Browser) {
+  // loopback listener. With overSession, while someone is signed in: the
+  // panel offers no sign-in then, so the test starts the editor's sign-in
+  // itself, as its sign-in window does. The editor keeps the current session
+  // until the new one arrives, with no sign-out in between.
+  async signIn(user: TestUser, browser: Browser, { overSession = false } = {}) {
     const before = (await this.openedUrls()).length;
-    await this.panel.signInButton.click();
-    await this.panel.signInModalButton.click();
+    if (overSession) {
+      await this.window.evaluate(() => {
+        void (
+          window as unknown as {
+            electron: { auth: { login(): Promise<void> } };
+          }
+        ).electron.auth.login();
+      });
+    } else {
+      await this.panel.signInButton.click();
+      await this.panel.signInModalButton.click();
+    }
     let authorizeUrl = "";
     await expect
       .poll(async () => {
@@ -158,11 +179,24 @@ export class Editor {
       await context.close();
     }
     await expect
-      .poll(
-        async () => (await this.authState())?.event,
-        "the editor is signed in",
-      )
-      .toBe("login");
+      .poll(() => this.signedInUser(), "the editor is signed in as the user")
+      .toBe(user.id);
+    // The editor's sign-in window now says "Signed in as"; the user closes it.
+    if (!overSession) {
+      const window = this.window
+        .getByRole("dialog")
+        .filter({ hasText: "Signed in as" });
+      await window.getByRole("button", { name: "Close" }).click();
+      await expect(window).toBeHidden();
+    }
+  }
+
+  // The panel's Logout button, next to "Logged in as".
+  async signOut() {
+    await this.panel.signOutButton.click();
+    await expect
+      .poll(() => this.signedInUser(), "the editor is signed out")
+      .toBeUndefined();
   }
 
   async close() {

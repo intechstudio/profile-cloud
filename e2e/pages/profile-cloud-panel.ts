@@ -18,9 +18,11 @@ export class ProfileCloudPanel {
   readonly refreshDot: Locator;
   // The selected config's card.
   readonly detailName: Locator;
+  readonly publicToggle: Locator;
   // The account block: the username to choose, or "Logged in as <name>".
   readonly usernameField: Locator;
   readonly signedInAs: Locator;
+  readonly signOutButton: Locator;
 
   constructor(readonly page: Page) {
     this.navButton = page.getByTestId("nav-profile-cloud");
@@ -39,11 +41,15 @@ export class ProfileCloudPanel {
       .getByRole("button");
     this.refreshDot = this.element.getByTestId("refresh-dot");
     this.detailName = this.element.getByPlaceholder("Add name");
+    this.publicToggle = this.element.getByTestId("public-toggle");
     this.usernameField = this.element
       .getByTestId("username-save")
       .locator("xpath=..")
       .getByRole("textbox");
     this.signedInAs = this.element.getByText(/Logged in as/);
+    this.signOutButton = this.signedInAs
+      .locator("xpath=..")
+      .getByRole("button");
   }
 
   // The nav button toggles the panel, and the editor may start with it open.
@@ -66,8 +72,36 @@ export class ProfileCloudPanel {
     );
   }
 
+  // Opens every folder of the list, so that what is listed is on screen and
+  // what is missing is really missing. The tree folds its folders when the
+  // user changes.
+  async expandAll() {
+    // An empty folder never opens; clicking a folder also selects it.
+    const closed = this.element
+      .locator(".tree-pane .header:not(.expanded)")
+      .filter({ hasNotText: /\(0\)\s*$/ });
+    for (let i = 0; i < 20 && (await closed.count()) > 0; i++) {
+      await closed.first().click();
+    }
+  }
+
+  // Lists everyone's public configs too, so that a config that should not
+  // be listed would show.
+  async showCommunityConfigs() {
+    const hide = this.element.getByText("Hide community configs");
+    await hide.click();
+    await expect(this.element.getByText(/^Community Configs/)).toBeVisible();
+  }
+
+  // Whether a config is in the list at all.
+  async listed(id: string) {
+    await this.expandAll();
+    return (await this.item(id).count()) > 0;
+  }
+
   // Which of the two indicators are lit: on this computer, in the cloud.
   async where(id: string) {
+    await this.expandAll();
     const item = this.item(id);
     const lit = async (name: string) =>
       (await item.getByTestId(name).getAttribute("data-lit")) === "true";
@@ -78,6 +112,7 @@ export class ProfileCloudPanel {
   }
 
   async select(id: string) {
+    await this.expandAll();
     await this.item(id).click();
     await expect(this.item(id)).toHaveClass(/border-selected/);
   }
@@ -101,8 +136,16 @@ export class ProfileCloudPanel {
     await this.element.getByRole("button", { name: "+", exact: true }).click();
     await this.element.getByRole("radio").filter({ hasText: kind }).click();
     await this.element.getByRole("button", { name: "Next" }).click();
-    await this.element.getByRole("textbox").fill(name);
+    // The dialog takes the top of the panel; a selected config's card, with
+    // inputs of its own, stays below it.
+    await this.element.getByRole("textbox").first().fill(name);
     await this.element.getByRole("button", { name: "Save" }).click();
+  }
+
+  // The name in the selected config's card, if a config is selected.
+  async selectedName() {
+    if ((await this.detailName.count()) === 0) return undefined;
+    return this.detailName.inputValue();
   }
 
   async rename(name: string) {

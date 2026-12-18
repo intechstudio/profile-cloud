@@ -1,7 +1,28 @@
 // What a test sees of the cloud: the test server's database, read directly.
+// Rows written here are written the way the migration script writes them.
 
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
+import { indexRow } from "../src/lib/configIndex.ts";
+import {
+  editorConfigIndex,
+  editorConfigs,
+  users,
+} from "../src/lib/server/schema.ts";
 import { DATABASE_URL } from "./env.ts";
+
+// A config as the migration script copies it from Firestore.
+export interface MigratedConfig {
+  id: string;
+  ownerId: string;
+  name: string;
+  target: string;
+  kind: "profile" | "preset" | "snippet";
+  payload: unknown;
+  modifiedAt: Date;
+  public?: boolean;
+  description?: string;
+}
 
 export interface ConfigRow {
   id: string;
@@ -22,6 +43,36 @@ export interface UserRow {
 
 export class Database {
   private pool = new pg.Pool({ connectionString: DATABASE_URL, max: 2 });
+  private db = drizzle(this.pool);
+
+  // A user as the migration script makes them, before their first sign-in.
+  async insertUser(id: string, username: string | null = null) {
+    await this.db
+      .insert(users)
+      .values({ id, username, createdAt: new Date() })
+      .onConflictDoNothing();
+  }
+
+  // A config copied from Firestore: its row and its index row, in one
+  // transaction. Migrated rows carry their modified_at as updated_at.
+  async insertMigratedConfig(config: MigratedConfig) {
+    const row = {
+      description: "",
+      version: { major: "1", minor: "8", patch: "1" },
+      files: null,
+      virtualPath: "",
+      displayName: null,
+      public: false,
+      createdAt: config.modifiedAt,
+      updatedAt: config.modifiedAt,
+      deletedAt: null,
+      ...config,
+    };
+    await this.db.transaction(async (tx) => {
+      await tx.insert(editorConfigs).values(row);
+      await tx.insert(editorConfigIndex).values(indexRow(row));
+    });
+  }
 
   async user(id: string): Promise<UserRow | undefined> {
     const { rows } = await this.pool.query(
