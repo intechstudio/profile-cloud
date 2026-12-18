@@ -37,6 +37,9 @@
 
   const userAccountSubscription = userAccountService.subscribe(
     async (userAccount) => {
+      // Nothing of the previous user's name stays in the panel.
+      usernameInput.value = null;
+      nameFieldValue = "";
       if (userAccount.account?.uid) {
         const uid = userAccount.account.uid;
         const username = await api
@@ -59,6 +62,7 @@
           },
         });
       } else {
+        usernameInput.exists = false;
         submitAnalytics({
           eventName: "Cloud Action",
           payload: {

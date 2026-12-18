@@ -18,6 +18,7 @@
   } from "./ConfigurationSave.svelte";
   import { onDestroy, onMount } from "svelte";
   import { userAccountService } from "../lib/stores";
+  import { api } from "../lib/api";
   import { SvgIcon, IconButton, tooltip } from "@intechstudio/grid-uikit";
   import {
     type Config,
@@ -368,14 +369,36 @@
     );
     window.addEventListener("message", editorMessageListener);
     stateWatch = get(config_manager)?.watchState(mainElement);
+    // Registered after the config manager's own listener, so the list has
+    // already been cleared for the new user when this runs.
+    stopUserChange = api.onUserChange(forgetSelectionOfPreviousUser);
   });
 
   let stateWatch: { destroy(): void } | undefined;
+  let stopUserChange: (() => void) | undefined;
+
+  // A change of user empties the cloud part of the list until the new
+  // user's list loads. A selected config, or a preset of one, that is no
+  // longer listed leaves the card and the editor's overlay, so nothing of
+  // the previous user's private configs stays on screen. The tree then
+  // selects the closest listed config.
+  function forgetSelectionOfPreviousUser() {
+    const nodeId = get(selected_node_id);
+    const id =
+      get(selected_config)?.id ??
+      (nodeId?.includes("#") ? nodeId.split("#")[0] : undefined);
+    if (id === undefined || configs.some((c) => c.id === id)) return;
+    selected_config.set(undefined);
+    selected_node_id.set(undefined);
+    selected_node_label.set(undefined);
+    provideSelectedConfigForEditor(undefined);
+  }
 
   onDestroy(() => {
     const cm = get(config_manager);
     window.removeEventListener("message", editorMessageListener);
     stateWatch?.destroy();
+    stopUserChange?.();
     cm?.cancel();
     config_manager.set(undefined);
   });
