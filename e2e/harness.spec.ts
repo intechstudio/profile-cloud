@@ -4,7 +4,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { SERVER_URL } from "./env.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("a user opens Profile Cloud in the editor and signs in", async ({
@@ -39,21 +38,10 @@ test("a user opens Profile Cloud in the editor and signs in", async ({
     });
   });
 
-  await test.step("the user signs in at the local Keycloak", async () => {
+  await test.step("the user signs in at the local Keycloak, and the test server knows them", async () => {
     await editor.signIn(user, browser);
     expect(fs.existsSync(path.join(userDataDir, "auth.bin"))).toBe(true);
-  });
-
-  await test.step("the test server knows the user", async () => {
-    // Today's element signs in to Firebase and never calls the API, so the
-    // test makes the first signed-in call with the editor's own token. With
-    // the client on the API the panel makes it.
-    const state = await editor.authState();
-    if (state?.event !== "login") throw new Error("not signed in");
-    const me = await fetch(`${SERVER_URL}/v1/me`, {
-      headers: { authorization: `Bearer ${state.idToken}` },
-    });
-    expect(me.status).toBe(200);
-    expect(await db.user(user.id)).toMatchObject({ id: user.id });
+    // The panel's own signed-in calls make the user known.
+    await expect.poll(() => db.user(user.id)).toMatchObject({ id: user.id });
   });
 });

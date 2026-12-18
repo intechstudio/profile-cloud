@@ -25,7 +25,7 @@ export const RULES = {
 
 export type Rule = keyof typeof RULES;
 
-export const NOT_BUILT = new Set<Rule>(["clearOnUserChange"]);
+export const NOT_BUILT = new Set<Rule>([]);
 
 const tried = new Set((process.env.E2E_RULES ?? "").split(","));
 
