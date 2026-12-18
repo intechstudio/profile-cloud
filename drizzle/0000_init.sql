@@ -2,7 +2,7 @@
 -- setting at the end.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 --> statement-breakpoint
-CREATE TABLE "grid_config_index" (
+CREATE TABLE "editor_config_index" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"owner_id" uuid NOT NULL,
 	"name" text NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE "grid_config_index" (
 	"block_names" text NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "grid_configs" (
+CREATE TABLE "editor_configs" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"owner_id" uuid NOT NULL,
 	"name" text NOT NULL,
@@ -59,13 +59,13 @@ CREATE TABLE "users" (
 	CONSTRAINT "users_username_unique" UNIQUE("username")
 );
 --> statement-breakpoint
-ALTER TABLE "grid_config_index" ADD CONSTRAINT "grid_config_index_id_grid_configs_id_fk" FOREIGN KEY ("id") REFERENCES "public"."grid_configs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "grid_config_index" ADD CONSTRAINT "grid_config_index_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "grid_configs" ADD CONSTRAINT "grid_configs_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "editor_config_index" ADD CONSTRAINT "editor_config_index_id_editor_configs_id_fk" FOREIGN KEY ("id") REFERENCES "public"."editor_configs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "editor_config_index" ADD CONSTRAINT "editor_config_index_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "editor_configs" ADD CONSTRAINT "editor_configs_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "images" ADD CONSTRAINT "images_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "grid_config_index_search_text_idx" ON "grid_config_index" USING gin ("search_text" gin_trgm_ops);--> statement-breakpoint
-CREATE INDEX "grid_config_index_block_names_idx" ON "grid_config_index" USING gin ("block_names" gin_trgm_ops);--> statement-breakpoint
-CREATE INDEX "grid_config_index_owner_id_idx" ON "grid_config_index" USING btree ("owner_id");
+CREATE INDEX "editor_config_index_search_text_idx" ON "editor_config_index" USING gin ("search_text" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "editor_config_index_block_names_idx" ON "editor_config_index" USING gin ("block_names" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "editor_config_index_owner_id_idx" ON "editor_config_index" USING btree ("owner_id");
 --> statement-breakpoint
 -- WebP is already compressed: store images without trying to compress again.
 ALTER TABLE "images" ALTER COLUMN "data" SET STORAGE EXTERNAL;

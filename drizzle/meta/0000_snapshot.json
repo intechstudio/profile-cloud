@@ -4,8 +4,8 @@
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.grid_config_index": {
-      "name": "grid_config_index",
+    "public.editor_config_index": {
+      "name": "editor_config_index",
       "schema": "",
       "columns": {
         "id": {
@@ -100,8 +100,8 @@
         }
       },
       "indexes": {
-        "grid_config_index_search_text_idx": {
-          "name": "grid_config_index_search_text_idx",
+        "editor_config_index_search_text_idx": {
+          "name": "editor_config_index_search_text_idx",
           "columns": [
             {
               "expression": "search_text",
@@ -116,8 +116,8 @@
           "method": "gin",
           "with": {}
         },
-        "grid_config_index_block_names_idx": {
-          "name": "grid_config_index_block_names_idx",
+        "editor_config_index_block_names_idx": {
+          "name": "editor_config_index_block_names_idx",
           "columns": [
             {
               "expression": "block_names",
@@ -132,8 +132,8 @@
           "method": "gin",
           "with": {}
         },
-        "grid_config_index_owner_id_idx": {
-          "name": "grid_config_index_owner_id_idx",
+        "editor_config_index_owner_id_idx": {
+          "name": "editor_config_index_owner_id_idx",
           "columns": [
             {
               "expression": "owner_id",
@@ -149,10 +149,10 @@
         }
       },
       "foreignKeys": {
-        "grid_config_index_id_grid_configs_id_fk": {
-          "name": "grid_config_index_id_grid_configs_id_fk",
-          "tableFrom": "grid_config_index",
-          "tableTo": "grid_configs",
+        "editor_config_index_id_editor_configs_id_fk": {
+          "name": "editor_config_index_id_editor_configs_id_fk",
+          "tableFrom": "editor_config_index",
+          "tableTo": "editor_configs",
           "columnsFrom": [
             "id"
           ],
@@ -162,9 +162,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "grid_config_index_owner_id_users_id_fk": {
-          "name": "grid_config_index_owner_id_users_id_fk",
-          "tableFrom": "grid_config_index",
+        "editor_config_index_owner_id_users_id_fk": {
+          "name": "editor_config_index_owner_id_users_id_fk",
+          "tableFrom": "editor_config_index",
           "tableTo": "users",
           "columnsFrom": [
             "owner_id"
@@ -182,8 +182,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.grid_configs": {
-      "name": "grid_configs",
+    "public.editor_configs": {
+      "name": "editor_configs",
       "schema": "",
       "columns": {
         "id": {
@@ -289,9 +289,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "grid_configs_owner_id_users_id_fk": {
-          "name": "grid_configs_owner_id_users_id_fk",
-          "tableFrom": "grid_configs",
+        "editor_configs_owner_id_users_id_fk": {
+          "name": "editor_configs_owner_id_users_id_fk",
+          "tableFrom": "editor_configs",
           "tableTo": "users",
           "columnsFrom": [
             "owner_id"

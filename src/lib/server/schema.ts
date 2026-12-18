@@ -26,10 +26,10 @@ export const users = pgTable("users", {
   createdAt: timestamptz("created_at").notNull().defaultNow(),
 });
 
-// A config saved in Grid Editor for Grid modules. The local file names three
-// fields differently: `type` is target, `configType` is kind and `configs` is
-// payload.
-export const gridConfigs = pgTable("grid_configs", {
+// A config saved in the editor, whatever hardware it is for. The local file
+// names three fields differently: `type` is target, `configType` is kind and
+// `configs` is payload.
+export const editorConfigs = pgTable("editor_configs", {
   id: uuid("id").primaryKey(), // made by the client, the same as in the local file
   ownerId: uuid("owner_id")
     .notNull()
@@ -53,12 +53,12 @@ export const gridConfigs = pgTable("grid_configs", {
 
 // What the list shows and search looks at: one row per config that is not
 // deleted, written in the same transaction as the config.
-export const gridConfigIndex = pgTable(
-  "grid_config_index",
+export const editorConfigIndex = pgTable(
+  "editor_config_index",
   {
     id: uuid("id")
       .primaryKey()
-      .references(() => gridConfigs.id, { onDelete: "cascade" }),
+      .references(() => editorConfigs.id, { onDelete: "cascade" }),
     ownerId: uuid("owner_id")
       .notNull()
       .references(() => users.id),
@@ -77,15 +77,15 @@ export const gridConfigIndex = pgTable(
     blockNames: text("block_names").notNull(), // one name per line
   },
   (t) => [
-    index("grid_config_index_search_text_idx").using(
+    index("editor_config_index_search_text_idx").using(
       "gin",
       t.searchText.op("gin_trgm_ops"),
     ),
-    index("grid_config_index_block_names_idx").using(
+    index("editor_config_index_block_names_idx").using(
       "gin",
       t.blockNames.op("gin_trgm_ops"),
     ),
-    index("grid_config_index_owner_id_idx").on(t.ownerId),
+    index("editor_config_index_owner_id_idx").on(t.ownerId),
   ],
 );
 

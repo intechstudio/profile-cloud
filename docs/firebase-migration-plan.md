@@ -198,7 +198,7 @@ users (
   created_at  timestamptz not null default now()
 );
 
-grid_configs (
+editor_configs (
   id           uuid primary key,    -- made by the client, the same as in the local file
   owner_id     uuid not null references users(id),
   name         text not null,
@@ -219,8 +219,8 @@ grid_configs (
 
 -- The list and search read only this table (section 4.5). One row per config
 -- that is not deleted, written in the same transaction as the config.
-grid_config_index (
-  id            uuid primary key references grid_configs(id) on delete cascade,
+editor_config_index (
+  id            uuid primary key references editor_configs(id) on delete cascade,
   owner_id      uuid not null references users(id),
   name          text not null,
   target        text not null,
@@ -237,9 +237,9 @@ grid_config_index (
   block_names   text not null       -- the action blocks the scripts use, by display name, one per line
 );
 create extension if not exists pg_trgm;
-create index on grid_config_index using gin (search_text gin_trgm_ops);
-create index on grid_config_index using gin (block_names gin_trgm_ops);
-create index on grid_config_index (owner_id);
+create index on editor_config_index using gin (search_text gin_trgm_ops);
+create index on editor_config_index using gin (block_names gin_trgm_ops);
+create index on editor_config_index (owner_id);
 
 images (
   id            uuid primary key default uuidv7(),
@@ -255,8 +255,9 @@ images (
 alter table images alter column data set storage external;
 ```
 
-The tables say `grid_configs`, not `configs`, so they are not mistaken for
-app settings. Three columns are named differently from the local file:
+The tables say `editor_configs`, not `configs`, so they are not mistaken for
+app settings, and not `grid_` because they hold whatever the editor
+configures. Three columns are named differently from the local file:
 `target` is the file's `type`, `kind` is `configType` and `payload` is
 `configs`. The file format stays as it is; the client translates between
 the two in one place, its API client.
@@ -270,7 +271,7 @@ Simpler than in Firestore, as agreed:
 - **No hardcoded owner ids.** The five uids in `Configuration.json` become
   the `featured` column, set by the migration and changed later with SQL.
 
-`grid_configs` holds the document; `grid_config_index` holds what the list shows and
+`editor_configs` holds the document; `editor_config_index` holds what the list shows and
 what search looks at, in the shape those queries need. It is the same idea
 as Vendure's search index table, with one difference: it is written in the
 same transaction as the config, by one function, so it never lags behind and
@@ -360,15 +361,15 @@ time and not in the background.
 
 | | When | Carries | Read from |
 |---|---|---|---|
-| List | the panel opens, Refresh, a search | id, name, type, kind, version, owner, public, folder path, dates (`modifiedAt` and `updatedAt` among them), `summary` | `grid_config_index` joined to `users` |
-| Detail | a config is clicked, loaded onto a module, or taken into the local folder | everything: description, payload, files | `grid_configs`, one row |
+| List | the panel opens, Refresh, a search | id, name, type, kind, version, owner, public, folder path, dates (`modifiedAt` and `updatedAt` among them), `summary` | `editor_config_index` joined to `users` |
+| Detail | a config is clicked, loaded onto a module, or taken into the local folder | everything: description, payload, files | `editor_configs`, one row |
 
 The client keeps every detail it has loaded in memory, by id and
 `updatedAt`. The list carries `updatedAt`, so the client knows when a kept
 detail is stale without asking.
 
-**The index table.** The list and search never touch `grid_configs`; they read
-`grid_config_index` (section 4.3), a narrow table holding the list fields and the
+**The index table.** The list and search never touch `editor_configs`; they read
+`editor_config_index` (section 4.3), a narrow table holding the list fields and the
 search text, with indexes made for the queries below. Two features read
 every payload in the list today, and the index carries what each needs:
 
@@ -395,7 +396,7 @@ would add a second store to run, keep in step and back up, for a small
 dataset: 4,186 accounts, and the dry run gives the number of configs
 (section 9). Today's search is substring matching on a few fields, which a
 trigram index answers in milliseconds at that size. If search later needs
-typo tolerance or ranking, `grid_config_index` already has the shape a search
+typo tolerance or ranking, `editor_config_index` already has the shape a search
 engine is fed, so the engine can be added behind `?q=` without touching
 the rest.
 
@@ -750,7 +751,7 @@ What it does, in order:
 3. **Configs.** Every `configs` document of a migrated owner becomes a row:
    the id computed from the Firestore id (section 4.2), timestamps
    converted, the two type fix-ups applied, `access` dropped, owner
-   replaced by the mapped id, and its `grid_config_index` row written with the
+   replaced by the mapped id, and its `editor_config_index` row written with the
    function the server uses.
 4. **Featured owners.** The five uids from `Configuration.json` set
    `featured`. The script stops if one of them has no Keycloak id.
@@ -869,7 +870,7 @@ with a token from the local Keycloak is recognised while a wrong audience, a
 wrong issuer and an expired token are refused.
 
 **3. API.** The config, user and username endpoints, the light list read
-from `grid_config_index` and the full detail from `grid_configs`, create-or-replace by
+from `editor_config_index` and the full detail from `editor_configs`, create-or-replace by
 id, the conversion of old Firestore ids, soft delete, the function that
 builds the index row and its write in the same transaction, `?q=` with the
 search rules of `Filter.ts`, the `state` value, CORS, zod validation shared
@@ -1002,7 +1003,7 @@ Settled on 2026-12-07:
   It does not go to the system trash.
 - The list loads first and a config's content when it is asked for, with
   nothing fetched in the background. The list and search read a dedicated
-  index table, `grid_config_index`, kept in the same transaction as the config,
+  index table, `editor_config_index`, kept in the same transaction as the config,
   with trigram indexes for today's substring search. No separate search
   service; Meilisearch stays the option if search needs more later
   (sections 4.3 and 4.5).
