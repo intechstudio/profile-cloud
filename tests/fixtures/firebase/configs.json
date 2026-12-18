@@ -1,0 +1,324 @@
+{
+  "Kq3vT8nZp2LmXw7RcY4a": {
+    "id": "Kq3vT8nZp2LmXw7RcY4a",
+    "name": "VSN1 starter",
+    "description": "The factory profile of the VSN1.",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "7ZOAy8UmSGTsNeQcKmNLMUgfEbW2",
+    "access": ["7ZOAy8UmSGTsNeQcKmNLMUgfEbW2"],
+    "public": true,
+    "type": "VSN1",
+    "configType": "profile",
+    "createdAt": "2024-03-01T10:00:00.000Z",
+    "modifiedAt": "2025-01-10T08:30:00.000Z",
+    "configs": [
+      {
+        "controlElementNumber": 0,
+        "events": [
+          {
+            "event": 0,
+            "config": "--[[@sn]] self:gen(\"Volume\")"
+          },
+          {
+            "event": 1,
+            "config": "--[[@gms]] gms(0, 176, 7, self:ind())"
+          }
+        ]
+      },
+      {
+        "controlElementNumber": 1,
+        "events": [
+          {
+            "event": 0,
+            "config": "--[[@sn]] self:gen(\"Pan\")"
+          },
+          {
+            "event": 1,
+            "config": "--[[@l]] print('pan')"
+          }
+        ]
+      }
+    ]
+  },
+  "Hb5nW1qJr9TsVx3MdF6e": {
+    "id": "Hb5nW1qJr9TsVx3MdF6e",
+    "name": "Smooth pot",
+    "description": "",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "7ZOAy8UmSGTsNeQcKmNLMUgfEbW2",
+    "access": ["7ZOAy8UmSGTsNeQcKmNLMUgfEbW2"],
+    "public": true,
+    "type": "potentiometer",
+    "configType": "preset",
+    "createdAt": "2024-04-01T10:00:00.000Z",
+    "modifiedAt": "2024-04-02T10:00:00.000Z",
+    "configs": {
+      "controlElementNumber": 0,
+      "events": [
+        {
+          "event": 0,
+          "config": "--[[@sn]] self:gen(\"Smooth\")"
+        },
+        {
+          "event": 1,
+          "config": "--[[@gms]] gms(0, 176, 1, self:pva())"
+        }
+      ]
+    }
+  },
+  "Pz8cL4kGy6NaQe2UvB1s": {
+    "id": "Pz8cL4kGy6NaQe2UvB1s",
+    "name": "Mixer",
+    "description": "How it looks:\n\n![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2F3f8a2c4d-1b6e-4f9a-a7d2-5c0e8b1f4a29.png?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)\n\nAnd turning a knob:\n\n![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2F6d1e9a7b-2c4f-4b8e-9f3a-7e5d1c0b2a84.gif?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "studio/live",
+    "owner": "aliceUid",
+    "access": ["aliceUid"],
+    "public": true,
+    "type": "EN16",
+    "configType": "profile",
+    "displayName": "Mixer",
+    "createdAt": "2024-06-01T10:00:00.000Z",
+    "modifiedAt": "2024-06-05T10:00:00.000Z",
+    "configs": [
+      {
+        "controlElementNumber": 0,
+        "events": [
+          {
+            "event": 0,
+            "config": "--[[@sn]] self:gen(\"Gain\")"
+          },
+          {
+            "event": 1,
+            "config": "--[[@gms]] gms(0, 176, 7, self:ind())"
+          }
+        ]
+      }
+    ],
+    "files": [
+      {
+        "name": "notes.txt",
+        "content": "Gain on the first knob.",
+        "mimeType": "text/plain"
+      }
+    ]
+  },
+  "Mt7rD3hXw5YjKp9BnC2f": {
+    "id": "Mt7rD3hXw5YjKp9BnC2f",
+    "name": "Shared snippet",
+    "description": "",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "aliceUid",
+    "access": ["aliceUid", "bobUid"],
+    "public": false,
+    "type": "snippet",
+    "configType": "snippet",
+    "createdAt": "2024-07-01T10:00:00.000Z",
+    "modifiedAt": "2024-07-01T10:00:00.000Z",
+    "configs": {
+      "script": "print('hello')"
+    }
+  },
+  "Rg2sF6vNq8ZbHt4WxL7k": {
+    "id": "Rg2sF6vNq8ZbHt4WxL7k",
+    "name": "Light show",
+    "description": "![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2F9b2f6c1e-4d7a-4e3b-8c5f-2a1d0e9f7b63.gif?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "bobUid",
+    "access": ["bobUid"],
+    "public": true,
+    "type": "button",
+    "configType": "preset",
+    "createdAt": "2024-08-01T10:00:00.000Z",
+    "modifiedAt": "2024-08-03T10:00:00.000Z",
+    "configs": {
+      "controlElementNumber": 3,
+      "events": [
+        {
+          "event": 0,
+          "config": "--[[@sn]] self:gen(\"Flash\")"
+        },
+        {
+          "event": 1,
+          "config": "--[[@glc]] glc(self:ind(), 1, 255, 0, 0)"
+        }
+      ]
+    }
+  },
+  "Yd9pK1mVc3RfGs5TjQ8w": {
+    "id": "Yd9pK1mVc3RfGs5TjQ8w",
+    "name": "Mixer copy",
+    "description": "Imported, image and all: ![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2F3f8a2c4d-1b6e-4f9a-a7d2-5c0e8b1f4a29.png?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "carolOldUid",
+    "access": ["carolOldUid"],
+    "public": false,
+    "type": "EN16",
+    "configType": "profile",
+    "createdAt": "2024-09-01T10:00:00.000Z",
+    "modifiedAt": "2024-09-01T10:00:00.000Z",
+    "configs": [
+      {
+        "controlElementNumber": 0,
+        "events": [
+          {
+            "event": 0,
+            "config": "--[[@sn]] self:gen(\"Gain\")"
+          },
+          {
+            "event": 1,
+            "config": "--[[@gms]] gms(0, 176, 7, self:ind())"
+          }
+        ]
+      }
+    ]
+  },
+  "Wn4hB7xLt2PqMz6CkS9v": {
+    "id": "Wn4hB7xLt2PqMz6CkS9v",
+    "name": "Fader bank",
+    "description": "![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2Fa4c8e2f6-0b1d-4c3e-9a7f-6e2b8d0c4f15.png?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "carolNewUid",
+    "access": ["carolNewUid"],
+    "public": false,
+    "type": "PO16",
+    "configType": "profile",
+    "createdAt": "2025-02-01T10:00:00.000Z",
+    "modifiedAt": "2025-02-02T10:00:00.000Z",
+    "configs": []
+  },
+  "Ue6jZ2rYb8NwDf1HgP5m": {
+    "id": "Ue6jZ2rYb8NwDf1HgP5m",
+    "name": "Dave's public preset",
+    "description": "![Image](https://firebasestorage.googleapis.com/v0/b/profile-cloud.appspot.com/o/config_images%2Fc2a7e4f1-8b3d-4a6c-b9e0-1f5d7a2c8e46.jpg?alt=media&token=5d0c7a1e-3b9f-4e2a-8c6d-1f4b7e0a9c32)",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "daveUid",
+    "access": ["daveUid"],
+    "public": true,
+    "type": "encoder",
+    "configType": "preset",
+    "createdAt": "2024-05-01T10:00:00.000Z",
+    "modifiedAt": "2024-05-01T10:00:00.000Z",
+    "configs": {
+      "controlElementNumber": 0,
+      "events": [
+        {
+          "event": 0,
+          "config": "--[[@sn]] self:gen(\"Dial\")"
+        },
+        {
+          "event": 1,
+          "config": "--[[@l]] print('dial')"
+        }
+      ]
+    }
+  },
+  "Sc1tM5gQk7XvJa3RhE4n": {
+    "id": "Sc1tM5gQk7XvJa3RhE4n",
+    "name": "Dave's private profile",
+    "description": "",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "daveUid",
+    "access": ["daveUid"],
+    "public": false,
+    "type": "BU16",
+    "configType": "profile",
+    "createdAt": "2024-05-02T10:00:00.000Z",
+    "modifiedAt": "2024-05-02T10:00:00.000Z",
+    "configs": []
+  },
+  "Gx3fH8wPn1LsTd6VbK2y": {
+    "id": "Gx3fH8wPn1LsTd6VbK2y",
+    "name": "Owner long gone",
+    "description": "",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "ghostUid",
+    "access": ["ghostUid"],
+    "public": true,
+    "type": "EF44",
+    "configType": "profile",
+    "createdAt": "2023-01-01T10:00:00.000Z",
+    "modifiedAt": "2023-01-01T10:00:00.000Z",
+    "configs": []
+  },
+  "Ea7yN4cRm9KgWq2ZsJ6t": {
+    "id": "Ea7yN4cRm9KgWq2ZsJ6t",
+    "name": "Erin's preset",
+    "description": "",
+    "version": {
+      "major": "1",
+      "minor": "2",
+      "patch": "40"
+    },
+    "virtualPath": "",
+    "owner": "erinUid",
+    "access": ["erinUid"],
+    "public": false,
+    "type": "fader",
+    "configType": "preset",
+    "createdAt": "2025-03-01T10:00:00.000Z",
+    "modifiedAt": "2025-03-01T10:00:00.000Z",
+    "configs": {
+      "controlElementNumber": 0,
+      "events": [
+        {
+          "event": 0,
+          "config": "--[[@sn]] self:gen(\"Fade\")"
+        },
+        {
+          "event": 1,
+          "config": "--[[@l]] print('fade')"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,106 @@
+[
+  {
+    "localId": "7ZOAy8UmSGTsNeQcKmNLMUgfEbW2",
+    "createdAt": "1650000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-featured-1" },
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "f0000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "localId": "12gUq1wXjDVkLH9pDUbN2RzCoos1",
+    "createdAt": "1650000001000",
+    "providerUserInfo": [
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "f0000000-0000-4000-8000-000000000002"
+      }
+    ]
+  },
+  {
+    "localId": "RDoRUL39LEe9R81BSEJqwj52n0v1",
+    "createdAt": "1650000002000",
+    "providerUserInfo": [
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "f0000000-0000-4000-8000-000000000003"
+      }
+    ]
+  },
+  {
+    "localId": "oMiJQcb4xqTI7XJlGZItEH2eKtm2",
+    "createdAt": "1650000003000",
+    "providerUserInfo": [
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "f0000000-0000-4000-8000-000000000004"
+      }
+    ]
+  },
+  {
+    "localId": "eePyy59w5KXLy0wkvqsv1iPmLUh1",
+    "createdAt": "1650000004000",
+    "providerUserInfo": [
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "F0000000-0000-4000-8000-000000000005"
+      }
+    ]
+  },
+  {
+    "localId": "aliceUid",
+    "createdAt": "1680000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-alice" },
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "a1100000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "localId": "bobUid",
+    "createdAt": "1690000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-bob" }
+    ]
+  },
+  {
+    "localId": "carolOldUid",
+    "createdAt": "1660000000000",
+    "providerUserInfo": [
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "ca000000-0000-4000-8000-000000000001"
+      }
+    ]
+  },
+  {
+    "localId": "carolNewUid",
+    "createdAt": "1700000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-carol" }
+    ]
+  },
+  {
+    "localId": "daveUid",
+    "createdAt": "1670000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-dave" }
+    ]
+  },
+  {
+    "localId": "erinUid",
+    "createdAt": "1710000000000",
+    "providerUserInfo": [
+      { "providerId": "oidc.is-auth", "rawId": "legacy-erin" },
+      {
+        "providerId": "oidc.keycloak",
+        "rawId": "e1000000-0000-4000-8000-000000000001"
+      }
+    ]
+  }
+]
