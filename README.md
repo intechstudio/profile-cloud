@@ -166,10 +166,10 @@ gcloud auth login
 node scripts/migrate-from-firebase.ts --project profile-cloud --uid-map ~/uid-map.json --report ~/migration-dry-run.json
 ```
 
-`--commit` writes into the database of `--database` (or `DATABASE_URL`) in
-one transaction, then checks the result and prints `Verify: passed` or the
-checks that failed. It refuses a database that is not empty; `--reset`
-empties it in the same transaction. `--fetch-images` also requests every
+`--commit` writes into the database of `--database`, which it names on the
+`Mode:` line, in one transaction, then checks the result and prints
+`Verify: passed` or the checks that failed. It refuses a database that is
+not empty; `--reset` empties it in the same transaction. `--fetch-images` also requests every
 rewritten image URL, for a run against a database a server is serving.
 
 ```sh

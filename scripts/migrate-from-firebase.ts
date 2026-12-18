@@ -7,13 +7,12 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { connect, migrateDatabase } from "../src/lib/server/db.ts";
+import { featuredUids, planMigration, type UidMap } from "./migration-plan.ts";
 import {
-  featuredUids,
-  imageObjects,
-  planMigration,
-  type UidMap,
-} from "./migration-plan.ts";
-import { readFirebase, readFromDir, reworkObjects } from "./migration-read.ts";
+  readFirebase,
+  readFromDir,
+  reworkReferenced,
+} from "./migration-read.ts";
 import { isEmpty, NotEmpty, verify, writePlan } from "./migration-write.ts";
 
 const MAX_LISTED = 20;
@@ -41,15 +40,16 @@ const { values: args } = parseArgs({
 if (!args.from && !args.project) fail("--project or --from is required");
 if (args.from && args.project) fail("--project and --from exclude each other");
 if (!args["uid-map"]) fail("--uid-map is required");
-const databaseUrl = args.database ?? process.env.DATABASE_URL;
-if (args.commit && !databaseUrl) fail("--commit needs --database");
+if (args.commit && !args.database) fail("--commit needs --database");
 const imageBase = args["image-base"].replace(/\/$/, "");
 
 console.log(`Source: ${args.from ?? `Firebase project ${args.project}`}`);
-console.log(`Mode: ${args.commit ? "commit" : "dry run, nothing is written"}`);
+console.log(
+  `Mode: ${args.commit ? `commit into ${target(args.database!)}${args.reset ? ", emptied first" : ""}` : "dry run, nothing is written"}`,
+);
 
 // A committed run checks the database before reading anything.
-const db = args.commit ? connect(databaseUrl!) : undefined;
+const db = args.commit ? connect(args.database!) : undefined;
 if (db) {
   await migrateDatabase(db);
   if (!args.reset && !(await isEmpty(db))) {
@@ -72,19 +72,7 @@ const source = args.from
       }).trim(),
     });
 
-// Every image a description refers to and Storage holds is reworked, in
-// the dry run too, so it can count what stays too large.
-const stored = new Set(source.data.objects.map((o) => o.name));
-const referenced = new Set(
-  Object.values(source.data.configs).flatMap((doc) =>
-    typeof doc.description === "string" ? imageObjects(doc.description) : [],
-  ),
-);
-const reworked = await reworkObjects(
-  source,
-  [...referenced].filter((name) => stored.has(name)),
-);
-
+const reworked = await reworkReferenced(source);
 const plan = planMigration(source.data, uidMap, featured, reworked, {
   provider: args.provider,
   legacyProvider: args["legacy-provider"],
@@ -246,6 +234,16 @@ function printList(lines: string[]) {
   for (const line of lines.slice(0, MAX_LISTED)) console.log(`    ${line}`);
   if (lines.length > MAX_LISTED) {
     console.log(`    ... and ${lines.length - MAX_LISTED} more, see --report`);
+  }
+}
+
+// Host and database name of a connection URL, without the password.
+function target(url: string) {
+  try {
+    const { host, pathname } = new URL(url);
+    return `${host}${pathname}`;
+  } catch {
+    fail("--database is not a URL");
   }
 }
 
