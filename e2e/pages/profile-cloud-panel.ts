@@ -66,6 +66,17 @@ export class ProfileCloudPanel {
     await expect(this.element.getByText(/^My Configs/)).toBeVisible();
   }
 
+  // Refresh, until the cloud list has come back.
+  async refresh() {
+    const list = this.page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === "/v1/configs" &&
+        r.request().method() === "GET",
+    );
+    await this.refreshButton.click();
+    await list;
+  }
+
   item(id: string) {
     return this.element.locator(
       `[data-testid="config-item"][data-config-id="${id}"]`,

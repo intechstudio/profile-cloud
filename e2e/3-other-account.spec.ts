@@ -139,15 +139,8 @@ test("another account signed in on the same computer cannot change A's files", a
   });
 
   await test.step("B presses Refresh and two backup checks run", async () => {
-    for (let i = 0; i < 2; i++) {
-      const list = editor.window.waitForResponse(
-        (r) =>
-          new URL(r.url()).pathname === "/v1/configs" &&
-          r.request().method() === "GET",
-      );
-      await panel.refreshButton.click();
-      await list;
-    }
+    await panel.refresh();
+    await panel.refresh();
     await bSeesNoPrivateConfigOfA();
   });
 
