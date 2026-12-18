@@ -104,53 +104,46 @@
 
       case "configLink": {
         const cm = get(config_manager);
-        const linkedConfigAppId = await cm?.findLinkedConfigAppId(
-          event.data.configLinkId,
-        );
+        const linkId = event.data.configLinkId;
+        if (!linkId) break;
+        let matchedConfig: Config | undefined;
+        try {
+          const linked = await cm?.findLinkedConfig(linkId);
+          matchedConfig = linked && (await cm?.complete(linked));
+        } catch (e) {
+          sendLog("fail", `Could not open the link. ${errorText(e)}`);
+          break;
+        }
 
-        if (linkedConfigAppId) {
-          // Find the merged config from our configs list that matches the linked config ID
-          const matchedConfig = configs.find((c) => c.id === linkedConfigAppId);
+        if (matchedConfig) {
+          // Unhide groups that may be hiding the linked config
+          const currentOwnerId = cm?.getCurrentOwnerId();
+          const isMyConfig =
+            matchedConfig.syncStatus !== "cloud" ||
+            matchedConfig.owner === currentOwnerId;
 
-          if (matchedConfig) {
-            // Unhide groups that may be hiding the linked config
-            const currentOwnerId = cm?.getCurrentOwnerId();
-            const isMyConfig =
-              matchedConfig.syncStatus === "local" ||
-              matchedConfig.owner === currentOwnerId;
+          if (!isMyConfig) {
+            const isOfficialConfig = !!matchedConfig.featured;
 
-            if (!isMyConfig) {
-              const isOfficialConfig =
-                configuration.RECOMMENDED_CONFIG_PROFILE_IDS.includes(
-                  matchedConfig.owner ?? "",
-                ) ||
-                configuration.WORKFLOW_CONFIG_PROFILE_IDS.includes(
-                  matchedConfig.owner ?? "",
-                );
-
-              // We can only know if config belongs to the community, if it's not official or the user's!
-              if (!isOfficialConfig && get(hide_community_configs)) {
-                hide_community_configs.set(false);
-              }
-
-              const cct = get(compatible_config_types) as string[];
-              if (
-                !cct.includes(matchedConfig.type) &&
-                get(show_supported_only)
-              ) {
-                show_supported_only.set(false);
-              }
+            // We can only know if config belongs to the community, if it's not official or the user's!
+            if (!isOfficialConfig && get(hide_community_configs)) {
+              hide_community_configs.set(false);
             }
 
-            // Select the config and notify the editor
-            selected_config.set(matchedConfig);
-            selected_node_id.set(matchedConfig.id);
-            selected_node_label.set(
-              matchedConfig.displayName ?? matchedConfig.name,
-            );
-            scrollToSelectedConfigTrigger += 1;
-            await provideSelectedConfigForEditor(matchedConfig);
+            const cct = get(compatible_config_types) as string[];
+            if (!cct.includes(matchedConfig.type) && get(show_supported_only)) {
+              show_supported_only.set(false);
+            }
           }
+
+          // Select the config and notify the editor
+          selected_config.set(matchedConfig);
+          selected_node_id.set(matchedConfig.id);
+          selected_node_label.set(
+            matchedConfig.displayName ?? matchedConfig.name,
+          );
+          scrollToSelectedConfigTrigger += 1;
+          await provideSelectedConfigForEditor(matchedConfig);
 
           submitAnalytics({
             eventName: "Cloud Action",
@@ -193,6 +186,17 @@
         break;
       }
     }
+  }
+
+  function sendLog(type: "success" | "fail", message: string) {
+    parentIframeCommunication({
+      windowPostMessageName: "sendLogMessage",
+      dataForParent: { type, message },
+    });
+  }
+
+  function errorText(e: any) {
+    return e?.message ?? e?.data ?? String(e);
   }
 
   async function provideSelectedConfigForEditor(config?: Config | undefined) {
@@ -363,11 +367,15 @@
       }),
     );
     window.addEventListener("message", editorMessageListener);
+    stateWatch = get(config_manager)?.watchState(mainElement);
   });
+
+  let stateWatch: { destroy(): void } | undefined;
 
   onDestroy(() => {
     const cm = get(config_manager);
     window.removeEventListener("message", editorMessageListener);
+    stateWatch?.destroy();
     cm?.cancel();
     config_manager.set(undefined);
   });
@@ -424,8 +432,12 @@
     }
 
     const cm = get(config_manager);
-    cm?.deleteConfig(config);
     provideSelectedConfigForEditor(undefined);
+    try {
+      await cm?.deleteConfig(config);
+    } catch (e) {
+      sendLog("fail", `Failed to delete '${config.name}'. ${errorText(e)}`);
+    }
     submitAnalytics({
       eventName: "Cloud Action",
       payload: {
@@ -600,6 +612,8 @@
     });
   }
 
+  // Upload, Download and Create a copy. Each waits for its answer and
+  // reports the result.
   async function handleSyncConfig(
     config: Config | undefined,
     forceCopy = false,
@@ -618,41 +632,21 @@
       return;
     }
     const makeCopy = forceCopy || !config.isEditable;
-    let configToSave = config;
-    if (makeCopy) {
-      configToSave = {
-        ...configToSave,
-        name: `Copy of ${configToSave.name}`,
-        displayName: undefined,
-        isEditable: true,
-        owner: undefined,
-        id: "",
-      };
-    }
     const cm = get(config_manager);
-    pendingNewConfigScroll = true;
+    pendingNewConfigScroll = makeCopy || config.syncStatus === "cloud";
     const action = makeCopy
       ? "Created a copy of"
       : config.syncStatus === "cloud"
         ? "Downloaded"
         : "Uploaded";
     try {
-      await cm?.saveConfig(configToSave, true);
-      parentIframeCommunication({
-        windowPostMessageName: "sendLogMessage",
-        dataForParent: {
-          type: "success",
-          message: `${action} '${configToSave.name}'`,
-        },
-      });
+      if (makeCopy) await cm?.copyConfig(config);
+      else if (config.syncStatus === "cloud") await cm?.downloadConfig(config);
+      else await cm?.uploadConfig(config);
+      sendLog("success", `${action} '${config.name}'`);
     } catch (e) {
-      parentIframeCommunication({
-        windowPostMessageName: "sendLogMessage",
-        dataForParent: {
-          type: "fail",
-          message: `Failed to sync '${configToSave.name}'. ${e}`,
-        },
-      });
+      pendingNewConfigScroll = false;
+      sendLog("fail", `Failed to sync '${config.name}'. ${errorText(e)}`);
     }
     provideSelectedConfigForEditor(undefined);
     submitAnalytics({
@@ -708,14 +702,37 @@
       },
     });
     const cm = get(config_manager);
-    cm?.changeCloudVisibility(config, value);
+    cm?.changeCloudVisibility(config, value).catch((e) => {
+      sendLog(
+        "fail",
+        `Failed to make '${config.name}' ${value ? "public" : "private"}. ${errorText(e)}`,
+      );
+      publicToggleValue = config.public;
+    });
   }
+
+  async function handleRefresh() {
+    try {
+      await get(config_manager)?.refresh();
+    } catch (e) {
+      sendLog("fail", `Failed to refresh the list. ${errorText(e)}`);
+    }
+    submitAnalytics({
+      eventName: "Cloud Action",
+      payload: { click: "Refresh" },
+    });
+  }
+
+  let mainElement: HTMLElement;
+  $: changedStore = $config_manager?.changed;
+  $: listChanged = changedStore ? $changedStore : false;
 </script>
 
 <div
   style="background-color: var(--background-muted);"
   id="main"
   class="main-layout"
+  bind:this={mainElement}
 >
   {#if configurationSaveVisible}
     <ConfigurationSave
@@ -727,6 +744,19 @@
     <BlockColumn>
       <BlockRow>
         <Filter />
+        <div class="refresh" data-testid="refresh">
+          <IconButton
+            iconPath="refresh"
+            tooltipText={listChanged
+              ? "The list changed: refresh"
+              : "Refresh the list"}
+            tooltipDelay={0}
+            onClick={handleRefresh}
+          />
+          {#if listChanged}
+            <span class="refresh-dot" data-testid="refresh-dot"></span>
+          {/if}
+        </div>
         <MoltenPushButton
           click={() => {
             handleOpenconfigurationSave();
@@ -778,18 +808,20 @@
               )}
               {#if config?.syncStatus != "local"}
                 {#key config?.public}
-                  <IconButton
-                    iconPath="link"
-                    disabled={!config?.public}
-                    tooltipText={config?.public
-                      ? "Link"
-                      : "Only public config can be linked"}
-                    tooltipDelay={0}
-                    stopPropagation
-                    onClick={() => {
-                      handleLink();
-                    }}
-                  />
+                  <span class="testid" data-testid="action-link">
+                    <IconButton
+                      iconPath="link"
+                      disabled={!config?.public}
+                      tooltipText={config?.public
+                        ? "Link"
+                        : "Only public config can be linked"}
+                      tooltipDelay={0}
+                      stopPropagation
+                      onClick={() => {
+                        handleLink();
+                      }}
+                    />
+                  </span>
                 {/key}
               {/if}
             </svelte:fragment>
@@ -798,34 +830,40 @@
                 (e) => e.id === $selected_config?.id,
               )}
               {#key config?.id}
-                <IconButton
-                  iconPath="importIcon"
-                  tooltipText="Create a copy"
-                  tooltipDelay={0}
-                  stopPropagation
-                  disabled={!config}
-                  onClick={() => handleSyncConfig(config, true)}
-                />
-                <IconButton
-                  iconPath="download"
-                  tooltipText="Download"
-                  tooltipDelay={0}
-                  stopPropagation
-                  disabled={!config ||
-                    !config.isEditable ||
-                    config.syncStatus !== "cloud"}
-                  onClick={() => handleSyncConfig(config)}
-                />
-                <IconButton
-                  iconPath="move_to_cloud_02"
-                  tooltipText="Upload"
-                  tooltipDelay={0}
-                  stopPropagation
-                  disabled={!config ||
-                    !config.isEditable ||
-                    config.syncStatus !== "local"}
-                  onClick={() => handleSyncConfig(config)}
-                />
+                <span class="testid" data-testid="action-copy">
+                  <IconButton
+                    iconPath="importIcon"
+                    tooltipText="Create a copy"
+                    tooltipDelay={0}
+                    stopPropagation
+                    disabled={!config}
+                    onClick={() => handleSyncConfig(config, true)}
+                  />
+                </span>
+                <span class="testid" data-testid="action-download">
+                  <IconButton
+                    iconPath="download"
+                    tooltipText="Download"
+                    tooltipDelay={0}
+                    stopPropagation
+                    disabled={!config ||
+                      !config.isEditable ||
+                      config.syncStatus !== "cloud"}
+                    onClick={() => handleSyncConfig(config)}
+                  />
+                </span>
+                <span class="testid" data-testid="action-upload">
+                  <IconButton
+                    iconPath="move_to_cloud_02"
+                    tooltipText="Upload"
+                    tooltipDelay={0}
+                    stopPropagation
+                    disabled={!config ||
+                      !config.isEditable ||
+                      config.syncStatus !== "local"}
+                    onClick={() => handleSyncConfig(config)}
+                  />
+                </span>
               {/key}
             </svelte:fragment>
             <svelte:fragment slot="import-config-browser-button">
@@ -893,7 +931,10 @@
                     text: "Change visibility",
                   }}
                 >
-                  <Toggle bind:value={publicToggleValue} />
+                  <Toggle
+                    testid="public-toggle"
+                    bind:value={publicToggleValue}
+                  />
                 </div>
               </div>
             </span>
@@ -915,6 +956,28 @@
     position: relative;
     z-index: 0;
     overflow: hidden;
+  }
+
+  /* Wraps a uikit button that cannot carry a data-testid itself. */
+  .testid {
+    display: contents;
+  }
+
+  .refresh {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .refresh-dot {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.1rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background-color: #10b981;
+    pointer-events: none;
   }
 
   .splitpanes-wrapper {

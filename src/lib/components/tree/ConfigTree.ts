@@ -1,5 +1,4 @@
 import { get } from "svelte/store";
-import configuration from "../../../../Configuration.json";
 import {
   config_manager,
   compatible_config_types,
@@ -39,7 +38,39 @@ export namespace Tree {
     return value;
   }
 
+  function virtualPreset(
+    data: Config,
+    element: number,
+    type: string,
+    name: string,
+    preset: unknown,
+  ): Config {
+    return {
+      configs: preset === undefined ? undefined : structuredClone(preset),
+      id: `${data.id}#${element}`,
+      type,
+      name,
+      configType: "preset",
+      isEditable: false,
+      syncStatus: "local",
+      public: false,
+      modifiedAt: new Date(),
+      description: "",
+      createdAt: new Date(),
+      displayName: `${data.name} / ${name}`,
+      // A preset of a light profile gets its payload when it is clicked.
+      light: preset === undefined,
+    };
+  }
+
+  // The presets inside a profile: from its payload when it is loaded, or
+  // from the summary of its list entry.
   function generateVirtualPresets(data: Config) {
+    if (data.configs == null) {
+      return (data.summary?.presets ?? []).map((p) =>
+        virtualPreset(data, p.element, p.type, p.name, undefined),
+      );
+    }
     let moduleType = ModuleType[data.type as keyof typeof ModuleType];
     let elements = grid
       .get_module_element_list(moduleType)
@@ -70,22 +101,7 @@ export namespace Tree {
               element.type.at(0)?.toUpperCase() + element.type?.slice(1)
             })`;
 
-      const partialData: Config = {
-        configs: structuredClone(preset),
-        id: `${data.id}#${preset.controlElementNumber}`,
-        type: element.type,
-        name: presetName,
-        configType: "preset",
-        isEditable: false,
-        syncStatus: "local",
-        public: false,
-        modifiedAt: new Date(),
-        description: "",
-        createdAt: new Date(),
-        displayName: `${data.name} / ${presetName}`,
-      };
-
-      res.push(partialData);
+      res.push(virtualPreset(data, index, element.type, presetName, preset));
     }
     return res;
   }
@@ -259,12 +275,13 @@ export namespace Tree {
     ];
 
     const cm = get(config_manager);
+    const isMine = (e: Config) =>
+      e.syncStatus !== "cloud" || e.owner === cm?.getCurrentOwnerId();
 
     my_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
+          const isMyConfig = isMine(e);
           return isMyConfig;
         })
         .map(
@@ -278,12 +295,8 @@ export namespace Tree {
     recommended_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
-          const isOfficialConfig =
-            configuration.RECOMMENDED_CONFIG_PROFILE_IDS.includes(
-              e.owner ?? "",
-            );
+          const isMyConfig = isMine(e);
+          const isOfficialConfig = e.featured === "recommended";
 
           const cct = get(compatible_config_types) as string[];
 
@@ -304,10 +317,8 @@ export namespace Tree {
     workflow_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
-          const isOfficialConfig =
-            configuration.WORKFLOW_CONFIG_PROFILE_IDS.includes(e.owner ?? "");
+          const isMyConfig = isMine(e);
+          const isOfficialConfig = e.featured === "workflow";
 
           const cct = get(compatible_config_types) as string[];
 
@@ -328,12 +339,8 @@ export namespace Tree {
     community_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
-          const isOfficialConfig =
-            configuration.RECOMMENDED_CONFIG_PROFILE_IDS.includes(
-              e.owner ?? "",
-            );
+          const isMyConfig = isMine(e);
+          const isOfficialConfig = e.featured === "recommended";
           const cct = get(compatible_config_types) as string[];
           return (
             !isMyConfig &&
@@ -352,8 +359,7 @@ export namespace Tree {
     other_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
+          const isMyConfig = isMine(e);
           const cct = get(compatible_config_types) as string[];
           return !isMyConfig && (!showSupportedOnly || cct.includes(e.type));
         })
@@ -368,8 +374,7 @@ export namespace Tree {
     unsupported_configs.addChild(
       ...configs
         .filter((e: Config) => {
-          const isMyConfig =
-            e.syncStatus == "local" || e.owner === cm?.getCurrentOwnerId();
+          const isMyConfig = isMine(e);
           const cct = get(compatible_config_types) as string[];
 
           return !isMyConfig && showSupportedOnly && !cct.includes(e.type);

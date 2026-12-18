@@ -1,14 +1,16 @@
 <script lang="ts">
   import { sortConfigs, sort_key } from "./Sorter";
-  import { matches, filter_value } from "./Filter";
+  import { matches, filter_value, searchText } from "./Filter";
   import Sorter from "./Sorter.svelte";
   import { onDestroy, onMount } from "svelte";
   import type { Config } from "../lib/schemas";
   import Filter from "./Filter.svelte";
   import {
+    type CloudHits,
     type ConfigManager,
     createConfigManager,
   } from "../lib/configmanager/ConfigManager";
+  import { writable } from "svelte/store";
   import ConfigCardBrowser from "./ConfigCardBrowser.svelte";
   import {
     MeltCheckbox,
@@ -45,9 +47,20 @@
     configManager = undefined;
   });
 
+  // Cloud configs are searched by the server, once typing pauses.
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  $: {
+    const q = searchText($filter_value);
+    const manager = configManager;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => manager?.searchCloud(q), 300);
+  }
+  const noHits = writable<CloudHits | undefined>(undefined);
+  $: cloudHitsStore = configManager?.cloudHits ?? noHits;
+
   $: {
     filteredConfigs = sortConfigs(
-      configs.filter((e) => matches(e, $filter_value)),
+      configs.filter((e) => matches(e, $filter_value, $cloudHitsStore)),
       $sort_key,
     );
   }
@@ -73,6 +86,8 @@
       <ConfigCardBrowser
         on:click={() => {
           selectedConfigIndex = index;
+          // A click fetches the description of a light entry.
+          configManager?.complete(config).catch((e) => console.warn(e));
         }}
         isSelected={index === selectedConfigIndex}
         data={{

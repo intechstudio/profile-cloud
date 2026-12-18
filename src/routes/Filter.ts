@@ -1,5 +1,6 @@
 import { type Writable, writable } from "svelte/store";
 import type { Config } from "../lib/schemas";
+import type { CloudHits } from "../lib/configmanager/ConfigManager";
 import { grid } from "@intechstudio/grid-protocol";
 
 export function stringToTerms(
@@ -79,7 +80,19 @@ export class FilterValue extends Array<Term> {
 
 export const filter_value: Writable<FilterValue> = writable(new FilterValue());
 
-export function matches(config: Config, filter: FilterValue): boolean {
+// The text the server searches for: the words, as typed.
+export function searchText(filter: FilterValue) {
+  return filter.map((term) => term.value).join(" ");
+}
+
+// Every word has to match. A config that is only in the cloud is searched
+// by the server (GET /configs?q=) with the same rules; while its answer for
+// this filter has not come, it is matched on the fields its list entry has.
+export function matches(
+  config: Config,
+  filter: FilterValue,
+  cloudHits?: CloudHits,
+): boolean {
   // Helper function to check if a value matches the term
   const matchesTerm = (value: string | undefined, term: Term): boolean => {
     if (value === undefined) return false;
@@ -96,9 +109,13 @@ export function matches(config: Config, filter: FilterValue): boolean {
     return true;
   }
 
-  // Get scripts from Presets/Profiles
+  if (config.syncStatus === "cloud" && cloudHits?.q === searchText(filter)) {
+    return cloudHits.ids.has(config.id);
+  }
+
+  // Get scripts from Presets/Profiles; a light entry has none loaded.
   let scripts: string[] = [];
-  switch (config.configType) {
+  switch (config.configs != null && config.configType) {
     case "preset": {
       scripts = config.configs.events.map((e: any) => e.config);
       break;
