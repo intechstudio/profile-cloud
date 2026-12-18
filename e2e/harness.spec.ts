@@ -20,6 +20,13 @@ test("a user opens Profile Cloud in the editor and signs in", async ({
     expect(fs.realpathSync(await editor.userDataPath())).toBe(
       fs.realpathSync(userDataDir),
     );
+    // The package manager's folder, which would be the owner's Documents.
+    const documents = await editor.app.evaluate(({ app }) =>
+      app.getPath("documents"),
+    );
+    expect(fs.realpathSync(documents)).toBe(
+      fs.realpathSync(path.join(userDataDir, "documents")),
+    );
   });
 
   await test.step("the panel loads from the test server", async () => {

@@ -1,7 +1,8 @@
 // The desktop editor from the grid-editor checkout, launched the way a user
-// starts it, apart from three things a test needs: its own user data folder,
-// a settings file written before launch, and no browser opened by the
-// editor. Sign-in still goes through Keycloak for real.
+// starts it, apart from what a test needs: its own user data folder, a
+// settings file written before launch, and e2e/editor-hook.cjs, which keeps
+// it from opening a browser or reaching anything outside this computer.
+// Sign-in still goes through Keycloak for real.
 
 import {
   _electron,
@@ -18,7 +19,6 @@ import { ProfileCloudPanel } from "./pages/profile-cloud-panel.ts";
 import type { TestUser } from "./users.ts";
 
 const HOOK = path.join(import.meta.dirname, "editor-hook.cjs");
-const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 
 export interface EditorOptions {
   // Settings, the session file and the single-instance lock all live here.
@@ -46,12 +46,17 @@ export class Editor {
     readonly options: EditorOptions,
     // Every request the window made to the test server, in order.
     readonly apiRequests: ApiRequest[],
-    // Addresses outside this computer the window tried to reach; refused.
-    readonly blocked: string[],
     // The main process's output and the window's console.
     readonly log: string[],
   ) {
     this.panel = new ProfileCloudPanel(window);
+  }
+
+  // Addresses outside this computer the editor tried to reach; refused.
+  get blocked(): string[] {
+    return [...this.log.join("").matchAll(/^\[e2e\] refused (.+)$/gm)].map(
+      (match) => match[1],
+    );
   }
 
   static async launch(options: EditorOptions) {
@@ -73,31 +78,11 @@ export class Editor {
       env: { ...process.env, E2E_GRID_EDITOR_DIR: GRID_EDITOR_DIR },
     });
     const log: string[] = [];
-    const blocked: string[] = [];
     const apiRequests: ApiRequest[] = [];
     app.process().stdout?.on("data", (data) => log.push(String(data)));
     app.process().stderr?.on("data", (data) => log.push(String(data)));
 
     try {
-      // Keep the authorize URL instead of opening the system browser, and
-      // open nothing else either (the sign-out page, links in the panel).
-      await app.evaluate(({ shell }) => {
-        const opened: string[] = [];
-        Object.assign(globalThis, { __e2eOpened: opened });
-        shell.openExternal = async (url: string) => {
-          opened.push(url);
-        };
-      });
-
-      // Nothing leaves this computer: no Firebase, no analytics, no package
-      // lists. The test server and Keycloak are local.
-      await app.context().route(/^https?:/, (route) => {
-        const url = new URL(route.request().url());
-        if (LOCAL_HOSTS.has(url.hostname)) return route.continue();
-        blocked.push(url.href);
-        return route.abort("internetdisconnected");
-      });
-
       const window = await app.firstWindow();
       window.on("console", (message) =>
         log.push(`[window ${message.type()}] ${message.text()}\n`),
@@ -111,7 +96,7 @@ export class Editor {
         }
       });
       await window.waitForLoadState("domcontentloaded");
-      return new Editor(app, window, options, apiRequests, blocked, log);
+      return new Editor(app, window, options, apiRequests, log);
     } catch (e) {
       // Not handed to the fixture, which closes only the editors it gets.
       await closeApp(app);
