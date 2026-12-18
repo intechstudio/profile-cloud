@@ -148,6 +148,44 @@ Running it again is safe: linked accounts report as "Already linked". Exit
 code 1 means a conflict or a failed link (listed by local id), 2 means bad
 arguments.
 
+### Migration from Firebase
+
+`scripts/migrate-from-firebase.ts` copies accounts, usernames, configs and
+the images in their descriptions from Firebase into Postgres. It reads
+Firebase with the operator's `gcloud` login and never writes to it. Every run
+against production needs the owner's approval.
+
+Needs Node 24 or later and `gcloud` signed in as a user who can read Firebase
+Auth, Firestore and Storage in the project. `--uid-map` is the uid map of the
+auth checkout. Without `--commit` it is a dry run: it reads everything,
+reworks every image, prints counts and ids, and writes nothing. Printed lists
+stop after 20 lines; `--report` writes the full lists.
+
+```sh
+gcloud auth login
+node scripts/migrate-from-firebase.ts --project profile-cloud --uid-map ~/uid-map.json --report ~/migration-dry-run.json
+```
+
+`--commit` writes into the database of `--database` (or `DATABASE_URL`) in
+one transaction, then checks the result and prints `Verify: passed` or the
+checks that failed. It refuses a database that is not empty; `--reset`
+empties it in the same transaction. `--fetch-images` also requests every
+rewritten image URL, for a run against a database a server is serving.
+
+```sh
+node scripts/migrate-from-firebase.ts --project profile-cloud --uid-map ~/uid-map.json --database "$DATABASE_URL" --commit --report ~/migration.json
+```
+
+Exit code 1 means a problem that stops a committed run (listed at the end of
+the counts) or a failed check, 2 means bad arguments or a database that is
+not empty.
+
+Locally, `--from` reads the same data from JSON files instead of Firebase:
+
+```sh
+node scripts/migrate-from-firebase.ts --from tests/fixtures/firebase --uid-map tests/fixtures/firebase/uid-map.json
+```
+
 ### Tests
 
 ```sh
