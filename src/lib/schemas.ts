@@ -38,13 +38,30 @@ export const BaseConfigSchema = z.object({
 
 export type BaseConfig = z.infer<typeof BaseConfigSchema>;
 
-export const ConfigSchema = BaseConfigSchema.extend({
-  isEditable: z.boolean(),
-  syncStatus: z.enum(["synced", "cloud", "local"]),
-  public: z.boolean().optional(),
-});
+// What the client keeps of a cloud config. A list entry is light: it has
+// no description, payload or files until its detail is fetched.
+export type CloudConfig = Omit<BaseConfig, "owner"> & {
+  owner: string;
+  ownerName: string | null;
+  featured: "recommended" | "workflow" | null;
+  public: boolean;
+  updatedAt: Date;
+  summary?: ConfigSummary;
+  light: boolean;
+};
 
-export type Config = z.infer<typeof ConfigSchema>;
+// An item of the list: a local file, a cloud config, or both under one id.
+export type Config = BaseConfig & {
+  isEditable: boolean;
+  syncStatus: "synced" | "cloud" | "local";
+  public?: boolean;
+  ownerName?: string | null;
+  featured?: "recommended" | "workflow" | null;
+  updatedAt?: Date;
+  summary?: ConfigSummary;
+  // True while the description, payload and files are not loaded.
+  light?: boolean;
+};
 
 export const LocalConfigSchema = BaseConfigSchema.extend({
   cloudId: z.string().optional(),
@@ -52,28 +69,6 @@ export const LocalConfigSchema = BaseConfigSchema.extend({
 });
 
 export type LocalConfig = z.infer<typeof LocalConfigSchema>;
-
-// A Firestore Timestamp, recognised by shape so this file does not import
-// Firebase and the server can share it.
-function fromTimestamp(val: unknown) {
-  if (!val) return new Date();
-  if (val instanceof String) return new Date(val as string);
-  if (typeof (val as { toDate?: unknown }).toDate === "function") {
-    return (val as { toDate: () => Date }).toDate();
-  }
-  return val;
-}
-
-// The Firestore document, read and written by the client until it moves to
-// the API.
-export const CloudConfigSchema = BaseConfigSchema.extend({
-  access: z.array(z.string()),
-  modifiedAt: z.preprocess(fromTimestamp, z.date().default(new Date())),
-  createdAt: z.preprocess(fromTimestamp, z.date().optional()),
-  public: z.boolean().default(false),
-});
-
-export type CloudConfig = z.infer<typeof CloudConfigSchema>;
 
 // The API (/v1) names three fields after the database columns: `target` is
 // the file's `type`, `kind` is `configType` and `payload` is `configs`. The
