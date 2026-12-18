@@ -5,6 +5,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { presetFile } from "./configs.ts";
+import type { ConfigRow } from "./database.ts";
 import { expect, test } from "./fixtures.ts";
 import {
   configsDir,
@@ -176,8 +177,15 @@ test("a signed-in user's configs are backed up to the cloud", async ({
     expect((await db.config(ids.diskDelete))?.deletedAt).toBeNull();
   });
 
+  // The copy as it was before Download, and the requests from then on: a
+  // backup started by the new file could make the copy's time match the file's.
+  let copy: ConfigRow;
+  let fromDownload = 0;
+
   await test.step("getting the cloud version writes a file with the same id", async () => {
     await panel.select(ids.diskDelete);
+    copy = (await db.config(ids.diskDelete))!;
+    fromDownload = editor.apiRequests.length;
     await panel.action("download").click();
     await expect.poll(() => file(ids.diskDelete)).toBeDefined();
     await expect
@@ -187,15 +195,13 @@ test("a signed-in user's configs are backed up to the cloud", async ({
 
   await test.step("the fetched file has the copy's time, and the next Refresh sends no PUT", async (step) => {
     waitsFor(step, "cloudVersionTime");
-    const row = (await db.config(ids.diskDelete))!;
     expect(fileTime((await file(ids.diskDelete))!)).toBe(
-      row.modifiedAt.getTime(),
+      copy.modifiedAt.getTime(),
     );
-    const from = editor.apiRequests.length;
     await panel.refresh();
     // Time for a backup check to send what it would.
     await editor.window.waitForTimeout(2000);
-    expect(puts(from)).toEqual([]);
-    expect(await db.config(ids.diskDelete)).toEqual(row);
+    expect(puts(fromDownload)).toEqual([]);
+    expect(await db.config(ids.diskDelete)).toEqual(copy);
   });
 });
